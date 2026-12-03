@@ -20,7 +20,7 @@ from sigma.correlations import (
     SigmaCorrelationTypeLiteral,
     SigmaCorrelationType,
 )
-from sigma.exceptions import SigmaConversionError
+from sigma.exceptions import SigmaConversionError, SigmaFeatureNotSupportedByBackendError
 from sigma.processing.pipeline import ProcessingPipeline
 from sigma.rule import SigmaRule
 from sigma.types import SigmaCompareExpression
@@ -71,6 +71,13 @@ class OpenSearchPPLBackend(TextQueryBackend):
         "kibana": "Kibana dashboard format (future)",
     }
     requires_pipeline: ClassVar[bool] = False
+
+    # Index patterns taken from a rule (custom attribute or logsource) must match these
+    # patterns before they are placed into the source= command.
+    # Custom index attribute: index names, wildcards, comma-separated lists, cluster prefixes
+    index_pattern_re: ClassVar[Pattern] = re.compile(r"^[a-zA-Z0-9_.*,:-]+$")
+    # Logsource product, category and service: plain name parts only
+    logsource_index_part_re: ClassVar[Pattern] = re.compile(r"^[a-zA-Z0-9_.-]+$")
     
     # Operator precedence (NOT > AND > OR)
     precedence: ClassVar[tuple] = (ConditionNOT, ConditionAND, ConditionOR)
@@ -322,7 +329,14 @@ class OpenSearchPPLBackend(TextQueryBackend):
         # Custom attributes are nested under 'custom' key
         if ('custom' in rule.custom_attributes and 
             OpenSearchPPLCustomAttributes.INDEX.value in rule.custom_attributes['custom']):
-            return rule.custom_attributes['custom'][OpenSearchPPLCustomAttributes.INDEX.value]
+            index = rule.custom_attributes['custom'][OpenSearchPPLCustomAttributes.INDEX.value]
+            if not isinstance(index, str) or not self.index_pattern_re.fullmatch(index):
+                raise SigmaFeatureNotSupportedByBackendError(
+                    f"The OpenSearch PPL backend does not support the index pattern '{index}' "
+                    f"in custom attribute '{OpenSearchPPLCustomAttributes.INDEX.value}'.",
+                    source=rule.source,
+                )
+            return index
         
         # Priority 2: If custom logsource is provided via backend option, use it
         if self._custom_logsource:
@@ -346,6 +360,14 @@ class OpenSearchPPLBackend(TextQueryBackend):
         if service:
             index_parts.append(service)
         
+        for part in index_parts:
+            if not isinstance(part, str) or not self.logsource_index_part_re.fullmatch(part):
+                raise SigmaFeatureNotSupportedByBackendError(
+                    f"The OpenSearch PPL backend cannot build an index pattern from the "
+                    f"logsource value '{part}'.",
+                    source=rule.source,
+                )
+
         # Build final index pattern
         if index_parts:
             return '-'.join(index_parts) + '-*'
