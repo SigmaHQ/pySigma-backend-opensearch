@@ -26,16 +26,3 @@ jobs:
         run: poetry install
       - name: Run tests
         run: poetry run pytest --cov=sigma --cov-report term --cov-report xml:cov.xml -vv
-      - name: Store coverage for badge
-        if: ${{ runner.os == 'Linux' }}
-        run: poetry run python print-coverage.py >> $GITHUB_ENV
-      - name: Create coverage badge
-        if: ${{ github.repository == 'SigmaHQ/pySigma-backend-opensearch' && github.event_name == 'push' && github.ref == 'refs/heads/main' && runner.os == 'Linux' && matrix.os == 'ubuntu-latest' && matrix.python-version == '3.14' }}
-        uses: schneegans/dynamic-badges-action@v1.9.0
-        with:
-          auth: ${{ secrets.GIST_SECRET }}
-          gistID: e95ff0904786bd5883f19105b6a3a1ee
-          filename: SigmaHQ-pySigma-backend-opensearch.json
-          label: Coverage
-          message: ${{ env.COVERAGE }}
-          color: ${{ env.COVERAGE_COLOR }}
