@@ -280,3 +280,24 @@ def test_correlation_referenced_rule_field_with_backtick_is_rejected(
                 "        gte: 10\n"
             )
         )
+
+
+# CIDR values are written as plain network literals.
+
+
+def test_cidr_ipv6_value_is_unchanged(os_ppl_backend: OpenSearchPPLBackend):
+    assert os_ppl_backend.convert(detection_rule("        DestinationIp|cidr: 'fe80::/64'\n")) == [
+        'source=windows-process_creation-* | where cidrmatch(DestinationIp, "fe80::/64")'
+    ]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "fe80::%eth0/64",
+        'fe80::%a") OR 1=1 OR ("/64',
+    ],
+)
+def test_cidr_ipv6_zone_id_is_rejected(os_ppl_backend: OpenSearchPPLBackend, value: str):
+    with pytest.raises(SigmaFeatureNotSupportedByBackendError, match="zone"):
+        os_ppl_backend.convert(detection_rule(f"        DestinationIp|cidr: '{value}'\n"))

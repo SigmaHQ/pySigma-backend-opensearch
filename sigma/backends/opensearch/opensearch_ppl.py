@@ -280,6 +280,10 @@ class OpenSearchPPLBackend(TextQueryBackend):
     ) -> str:
         """Convert CIDR matches, quoting the field name like all other conditions."""
         cidr = cond.value
+        if getattr(cidr.network.network_address, "scope_id", None) is not None:
+            raise SigmaFeatureNotSupportedByBackendError(
+                "The OpenSearch PPL backend does not support IPv6 zone IDs in CIDR values."
+            )
         return self.cidr_expression.format(
             field=self.escape_and_quote_field(cond.field),
             value=str(cidr.network),
