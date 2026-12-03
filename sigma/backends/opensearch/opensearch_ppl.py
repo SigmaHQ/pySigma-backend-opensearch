@@ -20,7 +20,7 @@ from sigma.correlations import (
     SigmaCorrelationTypeLiteral,
     SigmaCorrelationType,
 )
-from sigma.exceptions import SigmaConversionError
+from sigma.exceptions import SigmaConversionError, SigmaFeatureNotSupportedByBackendError
 from sigma.processing.pipeline import ProcessingPipeline
 from sigma.rule import SigmaRule
 from sigma.types import SigmaCompareExpression
@@ -71,6 +71,14 @@ class OpenSearchPPLBackend(TextQueryBackend):
         "kibana": "Kibana dashboard format (future)",
     }
     requires_pipeline: ClassVar[bool] = False
+
+    # Accepted time range values for the earliest/latest time modifiers:
+    # "now" and relative times with optional snapping ("-7d", "-1month@month", "-1d@d+8h")...
+    time_relative_re: ClassVar[Pattern] = re.compile(r"^[a-zA-Z0-9@+-]+$")
+    # ...and absolute timestamps ("2024-01-01", "2024-01-01 00:00:00", "2024-01-01T00:00:00")
+    time_absolute_re: ClassVar[Pattern] = re.compile(
+        r"^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$"
+    )
     
     # Operator precedence (NOT > AND > OR)
     precedence: ClassVar[tuple] = (ConditionNOT, ConditionAND, ConditionOR)
@@ -477,6 +485,13 @@ class OpenSearchPPLBackend(TextQueryBackend):
         Returns:
             Formatted time modifier for PPL search command
         """
+        if not isinstance(time_str, str) or not (
+            self.time_relative_re.fullmatch(time_str) or self.time_absolute_re.fullmatch(time_str)
+        ):
+            raise SigmaFeatureNotSupportedByBackendError(
+                f"The OpenSearch PPL backend does not support the time value '{time_str}'."
+            )
+
         # Handle "now"
         if time_str.lower() == "now":
             return "now"
