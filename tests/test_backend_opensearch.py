@@ -117,7 +117,7 @@ def test_os_lucene_regex_query(os_lucene_backend: OpensearchLuceneBackend):
                     fieldB: foo
                 condition: sel
         """)
-    ) == ['fieldA:/foo.*bar/ AND fieldB:foo']
+    ) == ['fieldA:/.*(foo.*bar).*/ AND fieldB:foo']
 
 
 def test_os_lucene_cidr_query(os_lucene_backend: OpensearchLuceneBackend):
