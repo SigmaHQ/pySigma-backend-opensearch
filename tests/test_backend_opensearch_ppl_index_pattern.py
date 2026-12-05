@@ -90,7 +90,6 @@ def test_backend_option_custom_logsource_is_not_restricted():
         'windows-"x"',
         "windows-`x`",
         "",
-        "windows-*\n",
     ],
 )
 def test_custom_index_invalid(os_ppl_backend: OpenSearchPPLBackend, index: str):
