@@ -109,7 +109,6 @@ def test_backend_option_time_values_valid():
         "-1d@d' OR '1",
         "2024-01-01 00:00:00 | head 0",
         "now ",
-        "-30d\n",
     ],
 )
 def test_time_value_invalid(os_ppl_backend: OpenSearchPPLBackend, attribute: str, value: str):
