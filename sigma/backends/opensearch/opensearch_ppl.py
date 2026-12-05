@@ -23,8 +23,14 @@ from sigma.correlations import (
 from sigma.exceptions import SigmaConversionError, SigmaFeatureNotSupportedByBackendError
 from sigma.processing.pipeline import ProcessingPipeline
 from sigma.rule import SigmaRule
-from sigma.types import SigmaCompareExpression
-from sigma.conditions import ConditionItem, ConditionAND, ConditionOR, ConditionNOT
+from sigma.types import SigmaCompareExpression, SpecialChars
+from sigma.conditions import (
+    ConditionItem,
+    ConditionAND,
+    ConditionOR,
+    ConditionNOT,
+    ConditionFieldEqualsValueExpression,
+)
 
 
 # ============================================================================
@@ -72,6 +78,13 @@ class OpenSearchPPLBackend(TextQueryBackend):
     }
     requires_pipeline: ClassVar[bool] = False
 
+    # Index patterns taken from a rule (custom attribute or logsource) must match these
+    # patterns before they are placed into the source= command.
+    # Custom index attribute: index names, wildcards, comma-separated lists, cluster prefixes
+    index_pattern_re: ClassVar[Pattern] = re.compile(r"^[a-zA-Z0-9_.*,:-]+$")
+    # Logsource product, category and service: plain name parts only
+    logsource_index_part_re: ClassVar[Pattern] = re.compile(r"^[a-zA-Z0-9_.-]+$")
+
     # Accepted time range values for the earliest/latest time modifiers:
     # "now" and relative times with optional snapping ("-7d", "-1month@month", "-1d@d+8h")...
     time_relative_re: ClassVar[Pattern] = re.compile(r"^[a-zA-Z0-9@+-]+$")
@@ -110,18 +123,24 @@ class OpenSearchPPLBackend(TextQueryBackend):
     # PPL uses: LIKE(field, "pattern") with % for wildcards  
     # PPL uses: field = "exact" for exact match
     # Template values will be auto-quoted by str_quote
-    startswith_expression: ClassVar[str] = 'LIKE({field}, {value}%)'
-    endswith_expression: ClassVar[str] = 'LIKE({field}, %{value})'
-    contains_expression: ClassVar[str] = 'LIKE({field}, %{value}%)'
+    # startswith, endswith and contains are not defined separately: values with wildcards
+    # (including the ones added by these modifiers) are converted with
+    # wildcard_match_expression, so the % wildcards are part of the quoted pattern.
+    startswith_expression: ClassVar[Optional[str]] = None
+    endswith_expression: ClassVar[Optional[str]] = None
+    contains_expression: ClassVar[Optional[str]] = None
     wildcard_match_expression: ClassVar[str] = 'LIKE({field}, {value})'
     
     # Case-sensitive string matching with 'cased' modifier
     # PPL LIKE function with third parameter set to true enables case-sensitive matching
     # Format: LIKE(field, "pattern", true)
+    # Used for case-sensitive startswith, endswith and contains, see
+    # convert_condition_field_eq_val_str_case_sensitive.
     case_sensitive_match_expression: ClassVar[str] = '{field}={value}'
-    case_sensitive_startswith_expression: ClassVar[str] = 'LIKE({field}, {value}%, true)'
-    case_sensitive_endswith_expression: ClassVar[str] = 'LIKE({field}, %{value}, true)'
-    case_sensitive_contains_expression: ClassVar[str] = 'LIKE({field}, %{value}%, true)'
+    case_sensitive_wildcard_match_expression: ClassVar[str] = 'LIKE({field}, {value}, true)'
+    case_sensitive_startswith_expression: ClassVar[Optional[str]] = None
+    case_sensitive_endswith_expression: ClassVar[Optional[str]] = None
+    case_sensitive_contains_expression: ClassVar[Optional[str]] = None
     
     # CIDR notation support
     # PPL supports: cidrmatch(field, "cidr")
@@ -261,6 +280,63 @@ class OpenSearchPPLBackend(TextQueryBackend):
         self._min_time: Optional[str] = min_time
         self._max_time: Optional[str] = max_time
     
+    ### Field name quoting ###
+
+    def escape_and_quote_field(self, field_name: str) -> str:
+        """
+        Quote a field name for PPL.
+
+        PPL identifiers are quoted with backticks. Field names containing a backtick or a
+        backslash cannot be represented reliably inside a quoted identifier and are rejected.
+        """
+        if "`" in field_name or "\\" in field_name:
+            raise SigmaFeatureNotSupportedByBackendError(
+                f"The OpenSearch PPL backend does not support the field name '{field_name}' "
+                "because it contains a backtick or a backslash."
+            )
+        return super().escape_and_quote_field(field_name)
+
+    def convert_condition_field_eq_val_cidr(
+        self, cond: ConditionFieldEqualsValueExpression, state: ConversionState
+    ) -> str:
+        """Convert CIDR matches, quoting the field name like all other conditions."""
+        cidr = cond.value
+        if getattr(cidr.network.network_address, "scope_id", None) is not None:
+            raise SigmaFeatureNotSupportedByBackendError(
+                "The OpenSearch PPL backend does not support IPv6 zone IDs in CIDR values."
+            )
+        return self.cidr_expression.format(
+            field=self.escape_and_quote_field(cond.field),
+            value=str(cidr.network),
+        )
+
+    ### String value conversion ###
+
+    def convert_condition_field_eq_val_str_case_sensitive(
+        self, cond: ConditionFieldEqualsValueExpression, state: ConversionState
+    ) -> str:
+        """
+        Convert case-sensitive string matches.
+
+        Case-sensitive startswith, endswith and contains matches use LIKE with the wildcards
+        as part of the quoted pattern. Other case-sensitive values use case_sensitive_match_expression.
+        """
+        value = cond.value
+        if (
+            (value.endswith(SpecialChars.WILDCARD_MULTI) and not value[:-1].contains_special())
+            or (value.startswith(SpecialChars.WILDCARD_MULTI) and not value[1:].contains_special())
+            or (
+                value.startswith(SpecialChars.WILDCARD_MULTI)
+                and value.endswith(SpecialChars.WILDCARD_MULTI)
+                and not value[1:-1].contains_special()
+            )
+        ):
+            return self.case_sensitive_wildcard_match_expression.format(
+                field=self.escape_and_quote_field(cond.field),
+                value=self.convert_value_str(value, state),
+            )
+        return super().convert_condition_field_eq_val_str_case_sensitive(cond, state)
+
     ### Regular rule conversion methods ###
     
     def finalize_query_default(
@@ -330,7 +406,14 @@ class OpenSearchPPLBackend(TextQueryBackend):
         # Custom attributes are nested under 'custom' key
         if ('custom' in rule.custom_attributes and 
             OpenSearchPPLCustomAttributes.INDEX.value in rule.custom_attributes['custom']):
-            return rule.custom_attributes['custom'][OpenSearchPPLCustomAttributes.INDEX.value]
+            index = rule.custom_attributes['custom'][OpenSearchPPLCustomAttributes.INDEX.value]
+            if not isinstance(index, str) or not self.index_pattern_re.fullmatch(index):
+                raise SigmaFeatureNotSupportedByBackendError(
+                    f"The OpenSearch PPL backend does not support the index pattern '{index}' "
+                    f"in custom attribute '{OpenSearchPPLCustomAttributes.INDEX.value}'.",
+                    source=rule.source,
+                )
+            return index
         
         # Priority 2: If custom logsource is provided via backend option, use it
         if self._custom_logsource:
@@ -354,6 +437,14 @@ class OpenSearchPPLBackend(TextQueryBackend):
         if service:
             index_parts.append(service)
         
+        for part in index_parts:
+            if not isinstance(part, str) or not self.logsource_index_part_re.fullmatch(part):
+                raise SigmaFeatureNotSupportedByBackendError(
+                    f"The OpenSearch PPL backend cannot build an index pattern from the "
+                    f"logsource value '{part}'.",
+                    source=rule.source,
+                )
+
         # Build final index pattern
         if index_parts:
             return '-'.join(index_parts) + '-*'
@@ -383,16 +474,6 @@ class OpenSearchPPLBackend(TextQueryBackend):
         
         # Handle deferred expressions (if any)
         query = super().finish_query(rule, query, state)
-        
-        # Fix LIKE expressions: move wildcards inside quotes
-        # Handle all patterns in one comprehensive replacement
-        def fix_wildcards(match):
-            leading = match.group(1) or ''  # % before "
-            content = match.group(2)         # content between quotes
-            trailing = match.group(3) or ''  # % after "
-            return f'"{leading}{content}{trailing}"'
-        
-        query = re.sub(r'(%?)"([^"]*)\"(%?)', fix_wildcards, query)
         
         # Build time modifiers using custom attributes or backend options
         min_time = self._get_min_time(rule)
@@ -707,7 +788,12 @@ class OpenSearchPPLBackend(TextQueryBackend):
         if (correlation_type == "value_count" or 
             correlation_type == SigmaCorrelationType.VALUE_COUNT) and rule.condition:
             if hasattr(rule.condition, 'fieldref') and rule.condition.fieldref:
-                field = rule.condition.fieldref
+                if not isinstance(rule.condition.fieldref, str):
+                    raise SigmaFeatureNotSupportedByBackendError(
+                        "The OpenSearch PPL backend supports only a single field name "
+                        "in value_count correlation conditions."
+                    )
+                field = self.escape_and_quote_field(rule.condition.fieldref)
         
         # Format timespan for temporal correlations
         timespan = self._format_timespan(rule.timespan) if hasattr(rule, 'timespan') else "5m"
@@ -727,7 +813,7 @@ class OpenSearchPPLBackend(TextQueryBackend):
             return ""
         
         fields = self.groupby_field_expression_joiner[method].join(
-            self.groupby_field_expression[method].format(field=field)
+            self.groupby_field_expression[method].format(field=self.escape_and_quote_field(field))
             for field in group_by
         )
         
