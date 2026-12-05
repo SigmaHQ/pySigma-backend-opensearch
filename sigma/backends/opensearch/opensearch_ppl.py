@@ -20,7 +20,7 @@ from sigma.correlations import (
     SigmaCorrelationTypeLiteral,
     SigmaCorrelationType,
 )
-from sigma.exceptions import SigmaConversionError
+from sigma.exceptions import SigmaConversionError, SigmaFeatureNotSupportedByBackendError
 from sigma.processing.pipeline import ProcessingPipeline
 from sigma.rule import SigmaRule
 from sigma.types import SigmaCompareExpression, SpecialChars
@@ -265,6 +265,36 @@ class OpenSearchPPLBackend(TextQueryBackend):
         self._min_time: Optional[str] = min_time
         self._max_time: Optional[str] = max_time
     
+    ### Field name quoting ###
+
+    def escape_and_quote_field(self, field_name: str) -> str:
+        """
+        Quote a field name for PPL.
+
+        PPL identifiers are quoted with backticks. Field names containing a backtick or a
+        backslash cannot be represented reliably inside a quoted identifier and are rejected.
+        """
+        if "`" in field_name or "\\" in field_name:
+            raise SigmaFeatureNotSupportedByBackendError(
+                f"The OpenSearch PPL backend does not support the field name '{field_name}' "
+                "because it contains a backtick or a backslash."
+            )
+        return super().escape_and_quote_field(field_name)
+
+    def convert_condition_field_eq_val_cidr(
+        self, cond: ConditionFieldEqualsValueExpression, state: ConversionState
+    ) -> str:
+        """Convert CIDR matches, quoting the field name like all other conditions."""
+        cidr = cond.value
+        if getattr(cidr.network.network_address, "scope_id", None) is not None:
+            raise SigmaFeatureNotSupportedByBackendError(
+                "The OpenSearch PPL backend does not support IPv6 zone IDs in CIDR values."
+            )
+        return self.cidr_expression.format(
+            field=self.escape_and_quote_field(cond.field),
+            value=str(cidr.network),
+        )
+
     ### String value conversion ###
 
     def convert_condition_field_eq_val_str_case_sensitive(
@@ -721,7 +751,12 @@ class OpenSearchPPLBackend(TextQueryBackend):
         if (correlation_type == "value_count" or 
             correlation_type == SigmaCorrelationType.VALUE_COUNT) and rule.condition:
             if hasattr(rule.condition, 'fieldref') and rule.condition.fieldref:
-                field = rule.condition.fieldref
+                if not isinstance(rule.condition.fieldref, str):
+                    raise SigmaFeatureNotSupportedByBackendError(
+                        "The OpenSearch PPL backend supports only a single field name "
+                        "in value_count correlation conditions."
+                    )
+                field = self.escape_and_quote_field(rule.condition.fieldref)
         
         # Format timespan for temporal correlations
         timespan = self._format_timespan(rule.timespan) if hasattr(rule, 'timespan') else "5m"
@@ -741,7 +776,7 @@ class OpenSearchPPLBackend(TextQueryBackend):
             return ""
         
         fields = self.groupby_field_expression_joiner[method].join(
-            self.groupby_field_expression[method].format(field=field)
+            self.groupby_field_expression[method].format(field=self.escape_and_quote_field(field))
             for field in group_by
         )
         
