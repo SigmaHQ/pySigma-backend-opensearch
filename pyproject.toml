@@ -1,6 +1,6 @@
 [project]
 name = "pySigma-backend-opensearch"
-version = "2.0.3"
+version = "2.1.0"
 description = "pySigma OpenSearch backend"
 readme = "README.md"
 authors = [
