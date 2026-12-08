@@ -23,7 +23,7 @@ from sigma.correlations import (
 from sigma.exceptions import SigmaConversionError, SigmaFeatureNotSupportedByBackendError
 from sigma.processing.pipeline import ProcessingPipeline
 from sigma.rule import SigmaRule
-from sigma.types import SigmaCompareExpression, SpecialChars
+from sigma.types import SigmaCompareExpression, SigmaRegularExpression, SpecialChars
 from sigma.conditions import (
     ConditionItem,
     ConditionAND,
@@ -153,6 +153,8 @@ class OpenSearchPPLBackend(TextQueryBackend):
     re_expression: ClassVar[str] = "match({field}, '{regex}')"
     re_escape_char: ClassVar[str] = "'"
     re_escape: ClassVar[tuple] = ("'",)
+    # An odd number of backslashes in front of a doubled quote
+    re_escaped_quote: ClassVar[Pattern] = re.compile(r"(?<!\\)((?:\\\\)*)\\(?='')")
     
     # Comparison operators for numeric values
     compare_op_expression: ClassVar[str] = "{field}{operator}{value}"
@@ -336,6 +338,26 @@ class OpenSearchPPLBackend(TextQueryBackend):
                 value=self.convert_value_str(value, state),
             )
         return super().convert_condition_field_eq_val_str_case_sensitive(cond, state)
+
+    ### Regular expression conversion ###
+
+    def convert_value_re(self, r: SigmaRegularExpression, state: ConversionState) -> str:
+        """
+        Convert a regular expression for use in a single-quoted PPL string literal.
+
+        Quotes are doubled by the base class. A backslash in front of a quote would pair with
+        the first quote of the doubled pair, so the second one would end the literal. An
+        escaped quote means the same as a quote in a regular expression, therefore the surplus
+        backslash is dropped.
+        """
+        regex = super().convert_value_re(r, state)
+        regex = self.re_escaped_quote.sub(r"\1", regex)
+        if (len(regex) - len(regex.rstrip("\\"))) % 2:
+            raise SigmaFeatureNotSupportedByBackendError(
+                "The OpenSearch PPL backend does not support regular expressions that end "
+                "with an unpaired backslash."
+            )
+        return regex
 
     ### Regular rule conversion methods ###
     
