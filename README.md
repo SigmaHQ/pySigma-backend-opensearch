@@ -17,6 +17,7 @@ The Lucene backend supports the following output formats:
 * default: plain Opensearch queries in Lucene Syntax 
   * **Hint:** In Dashboard you have to switch from DQL to Lucene
 * monitor_rule: JSON Structure to import Opensearch Alerting Rules
+  * Each run searches only the events of the last monitor interval (`monitor_interval`, `monitor_interval_unit` MINUTES, HOURS or DAYS) by a range filter on `monitor_time_field` (default `@timestamp`).
 
 This backend is currently maintained by:
 
@@ -188,6 +189,17 @@ Monitor Rule Result:
                   "query_string": {
                     "query": "winlog.channel:Microsoft\\-Windows\\-Sysmon\\/Operational AND (event.code:1 AND (winlog.channel:Microsoft\\-Windows\\-Sysmon\\/Operational AND (event.code:1 AND (winlog.channel:Microsoft\\-Windows\\-Sysmon\\/Operational AND (event.code:1 AND ((process.executable:*\\\\whoami.exe OR process.pe.original_file_name:whoami.exe) AND process.command_line:*\\/priv*))))))",
                     "analyze_wildcard": true
+                  }
+                }
+              ],
+              "filter": [
+                {
+                  "range": {
+                    "@timestamp": {
+                      "gte": "{{period_end}}||-10m",
+                      "lte": "{{period_end}}",
+                      "format": "epoch_millis"
+                    }
                   }
                 }
               ]
