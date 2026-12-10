@@ -30,6 +30,7 @@ from sigma.conditions import (
     ConditionOR,
     ConditionNOT,
     ConditionFieldEqualsValueExpression,
+    ConditionValueExpression,
 )
 
 
@@ -185,9 +186,13 @@ class OpenSearchPPLBackend(TextQueryBackend):
     list_separator: ClassVar[str] = ", "
     
     # Value expressions (for unbound values - used in keywords)
-    # Note: Don't add quotes here - pySigma adds them automatically via str_quote
-    unbound_value_str_expression: ClassVar[str] = '{value}'
-    unbound_value_num_expression: ClassVar[str] = '{value}'
+    # A bare string literal is not a boolean expression in a PPL where command. Keywords are
+    # searched in all fields with the query_string relevance function instead, like in the
+    # Lucene backend: strings are matched as *value*, see convert_condition_val_str.
+    unbound_value_str_expression: ClassVar[str] = "query_string(['*'], '*{value}*')"
+    unbound_value_num_expression: ClassVar[str] = "query_string(['*'], '{value}')"
+    # Characters with a special meaning in the query_string syntax
+    query_string_escaped_chars: ClassVar[str] = '+-=&|!(){}[]<>^"~*?:\\/ \t\n\r\u3000'
     
     # Query expression template - just the condition, we add source in finish_query
     query_expression: ClassVar[str] = "{query}"
@@ -338,6 +343,25 @@ class OpenSearchPPLBackend(TextQueryBackend):
                 value=self.convert_value_str(value, state),
             )
         return super().convert_condition_field_eq_val_str_case_sensitive(cond, state)
+
+    ### Keyword conversion ###
+
+    def convert_condition_val_str(self, cond: ConditionValueExpression, state: ConversionState) -> str:
+        """
+        Convert a keyword into a query_string search in all fields.
+
+        The value is escaped for the query_string syntax (Sigma wildcards become * and ?) and
+        then for a single-quoted PPL string literal, where backslashes and quotes are doubled.
+        """
+        value = cond.value.convert(
+            escape_char="\\",
+            wildcard_multi="*",
+            wildcard_single="?",
+            add_escaped=self.query_string_escaped_chars,
+            filter_chars="",
+        )
+        value = value.replace("\\", "\\\\").replace("'", "''")
+        return self.unbound_value_str_expression.format(value=value)
 
     ### Regular expression conversion ###
 
