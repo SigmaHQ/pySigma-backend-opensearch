@@ -222,13 +222,13 @@ class OpenSearchPPLBackend(TextQueryBackend):
     
     event_count_aggregation_expression: ClassVar[Dict[str, str]] = default_aggregation_expression
     
-    # Temporal correlations need to count distinct EventIDs to verify all rules matched
+    # Temporal correlations count the distinct rules that matched in a time window. Each
+    # subsearch marks its events with the referenced rule name, see correlation_rule_name_expression.
     temporal_aggregation_expression: ClassVar[Dict[str, str]] = {
-        "default": "dc(EventID) as unique_rules by sigma_window, {groupby}"
+        "default": "dc(sigma_rule) as unique_rules by sigma_window, {groupby}"
     }
-    temporal_ordered_aggregation_expression: ClassVar[Dict[str, str]] = {
-        "default": "dc(EventID) as unique_rules by sigma_window, {groupby}"
-    }
+    # Marks the events of a subsearch of a temporal correlation with the referenced rule
+    correlation_rule_name_expression: ClassVar[str] = "{query} | eval sigma_rule = '{rule}'"
     
     value_count_aggregation_expression: ClassVar[Dict[str, str]] = {
         "default": "dc({field}) as value_count by sigma_window, {groupby}"
@@ -249,11 +249,8 @@ class OpenSearchPPLBackend(TextQueryBackend):
     
     event_count_condition_expression: ClassVar[Dict[str, str]] = default_condition_expression
     
-    # Temporal correlations check that all rules matched (distinct EventIDs)
+    # Temporal correlations check that all rules matched (distinct rule names)
     temporal_condition_expression: ClassVar[Dict[str, str]] = {
-        "default": "unique_rules >= {rule_count}"
-    }
-    temporal_ordered_condition_expression: ClassVar[Dict[str, str]] = {
         "default": "unique_rules >= {rule_count}"
     }
     
@@ -661,6 +658,12 @@ class OpenSearchPPLBackend(TextQueryBackend):
         """
         # Support both 'method' and 'correlation_method' for backward compatibility
         final_method = correlation_method or method or "default"
+        if rule.type == SigmaCorrelationType.TEMPORAL_ORDERED:
+            # A count of distinct rules per time window cannot check the order of the events.
+            raise SigmaFeatureNotSupportedByBackendError(
+                "The OpenSearch PPL backend does not support temporal_ordered correlations.",
+                source=rule.source,
+            )
         return self.convert_correlation_rule_from_template(rule, rule.type, final_method)
     
     def convert_correlation_rule_from_template(
@@ -742,6 +745,11 @@ class OpenSearchPPLBackend(TextQueryBackend):
         for rule_reference in rule.rules:
             referred_rule = rule_reference.rule
             for query in referred_rule.get_conversion_result():
+                if rule.type == SigmaCorrelationType.TEMPORAL:
+                    query = self.correlation_rule_name_expression.format(
+                        query=query,
+                        rule=rule_reference.reference.replace("\\", "\\\\").replace("'", "''"),
+                    )
                 # Check if this detection rule has its own time attributes
                 detection_min_time = self._get_min_time(referred_rule)
                 detection_max_time = self._get_max_time(referred_rule)

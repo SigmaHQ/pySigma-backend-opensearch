@@ -968,7 +968,7 @@ falsepositives:
   - Automated provisioning systems
 
 """)
-    ) == ['| multisearch [search source=windows-security-* | where EventID=4720] [search source=windows-security-* | where EventID=4732 AND (TargetUserName in ("Administrators", "Domain Admins", "Enterprise Admins"))] | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 300) * 300) | stats dc(EventID) as unique_rules by sigma_window, user | where unique_rules >= 2']
+    ) == ['| multisearch [search source=windows-security-* | where EventID=4720 | eval sigma_rule = \'user_account_created\'] [search source=windows-security-* | where EventID=4732 AND (TargetUserName in ("Administrators", "Domain Admins", "Enterprise Admins")) | eval sigma_rule = \'user_added_to_group\'] | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 300) * 300) | stats dc(sigma_rule) as unique_rules by sigma_window, user | where unique_rules >= 2']
 
 def test_correlation_brute_force_detection(os_ppl_backend: OpenSearchPPLBackend):
     assert os_ppl_backend.convert(
@@ -1068,7 +1068,7 @@ falsepositives:
   - Cloud storage services
 
 """)
-    ) == ['| multisearch [search source=windows-security-* | where EventID=4663 AND (LIKE(ObjectName, "%Users%") OR LIKE(ObjectName, "%Documents%") OR LIKE(ObjectName, "%Desktop%") OR LIKE(ObjectName, "%confidential%") OR LIKE(ObjectName, "%secret%")) AND AccessMask="0x1"] [search source=windows-network_connection-* | where Initiated="true" AND BytesSent>=10485760] | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 600) * 600) | stats dc(EventID) as unique_rules by sigma_window, User, ComputerName | where unique_rules >= 2']
+    ) == ['| multisearch [search source=windows-security-* | where EventID=4663 AND (LIKE(ObjectName, "%Users%") OR LIKE(ObjectName, "%Documents%") OR LIKE(ObjectName, "%Desktop%") OR LIKE(ObjectName, "%confidential%") OR LIKE(ObjectName, "%secret%")) AND AccessMask="0x1" | eval sigma_rule = \'sensitive_file_access\'] [search source=windows-network_connection-* | where Initiated="true" AND BytesSent>=10485760 | eval sigma_rule = \'large_data_transfer\'] | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 600) * 600) | stats dc(sigma_rule) as unique_rules by sigma_window, User, ComputerName | where unique_rules >= 2']
 
 def test_correlation_lateral_movement_detection(os_ppl_backend: OpenSearchPPLBackend):
     assert os_ppl_backend.convert(
@@ -1125,7 +1125,7 @@ falsepositives:
   - Remote management tools
 
 """)
-    ) == ['| multisearch [search source=windows-system-* | where EventID=7045 AND (LIKE(ServiceFileName, "%%%") OR LIKE(ServiceFileName, "%ADMIN$%"))] [search source=windows-process_creation-* | where LIKE(ParentImage, "%services.exe") AND (LIKE(Image, "%cmd.exe%") OR LIKE(Image, "%powershell.exe%") OR LIKE(Image, "%wmic.exe%"))] | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 120) * 120) | stats dc(EventID) as unique_rules by sigma_window, ComputerName | where unique_rules >= 2']
+    ) == ['| multisearch [search source=windows-system-* | where EventID=7045 AND (LIKE(ServiceFileName, "%%%") OR LIKE(ServiceFileName, "%ADMIN$%")) | eval sigma_rule = \'remote_service_creation\'] [search source=windows-process_creation-* | where LIKE(ParentImage, "%services.exe") AND (LIKE(Image, "%cmd.exe%") OR LIKE(Image, "%powershell.exe%") OR LIKE(Image, "%wmic.exe%")) | eval sigma_rule = \'remote_process_creation\'] | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 120) * 120) | stats dc(sigma_rule) as unique_rules by sigma_window, ComputerName | where unique_rules >= 2']
 
 def test_correlation_password_spraying(os_ppl_backend: OpenSearchPPLBackend):
     assert os_ppl_backend.convert(
@@ -1263,7 +1263,7 @@ falsepositives:
   - Users legitimately entering wrong password before successful login
 
 """)
-    ) == ['| multisearch [search source=windows-security-* | where EventID=4625] [search source=windows-security-* | where EventID=4624 AND LogonType=3] | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 600) * 600) | stats dc(EventID) as unique_rules by sigma_window, IpAddress, TargetUserName | where unique_rules >= 2']
+    ) == ['| multisearch [search source=windows-security-* | where EventID=4625 | eval sigma_rule = \'win_failed_logon\'] [search source=windows-security-* | where EventID=4624 AND LogonType=3 | eval sigma_rule = \'win_successful_logon\'] | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 600) * 600) | stats dc(sigma_rule) as unique_rules by sigma_window, IpAddress, TargetUserName | where unique_rules >= 2']
 
 def test_correlation_suspicious_network_connection(os_ppl_backend: OpenSearchPPLBackend):
     assert os_ppl_backend.convert(
@@ -1329,7 +1329,7 @@ falsepositives:
   - Development and testing activities
 
 """)
-    ) == ['| multisearch [search source=windows-process_creation-* | where LIKE(Image, "%powershell.exe") OR LIKE(Image, "%cmd.exe") OR LIKE(Image, "%wscript.exe") OR LIKE(Image, "%cscript.exe") OR LIKE(Image, "%regsvr32.exe")] [search source=windows-network_connection-* | where Initiated="true" AND (DestinationPort in (4444, 5555, 8080, 9999))] | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 60) * 60) | stats dc(EventID) as unique_rules by sigma_window, process, ComputerName | where unique_rules >= 2']
+    ) == ['| multisearch [search source=windows-process_creation-* | where LIKE(Image, "%powershell.exe") OR LIKE(Image, "%cmd.exe") OR LIKE(Image, "%wscript.exe") OR LIKE(Image, "%cscript.exe") OR LIKE(Image, "%regsvr32.exe") | eval sigma_rule = \'suspicious_process\'] [search source=windows-network_connection-* | where Initiated="true" AND (DestinationPort in (4444, 5555, 8080, 9999)) | eval sigma_rule = \'suspicious_network_connection\'] | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 60) * 60) | stats dc(sigma_rule) as unique_rules by sigma_window, process, ComputerName | where unique_rules >= 2']
 
 # ============================================================================
 # CUSTOM ATTRIBUTE TESTS
@@ -1442,7 +1442,7 @@ custom:
   opensearch_ppl_max_time: "now"
 
 """)
-    ) == ['| multisearch [search earliest=-7d latest=now source=windows-process_creation-* | where LIKE(CommandLine, "%malware%")] [search earliest=-30d latest=now source=windows-network_connection-* | where DestinationPort=443] | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 300) * 300) | stats dc(EventID) as unique_rules by sigma_window, Computer | where unique_rules >= 2']
+    ) == ['| multisearch [search earliest=-7d latest=now source=windows-process_creation-* | where LIKE(CommandLine, "%malware%") | eval sigma_rule = \'10000400-0000-0000-0000-000000000004\'] [search earliest=-30d latest=now source=windows-network_connection-* | where DestinationPort=443 | eval sigma_rule = \'10000401-0000-0000-0000-000000000004\'] | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 300) * 300) | stats dc(sigma_rule) as unique_rules by sigma_window, Computer | where unique_rules >= 2']
 
 
 def test_custom_attr_correlation_temporal(os_ppl_backend: OpenSearchPPLBackend):
@@ -1489,7 +1489,7 @@ custom:
   opensearch_ppl_max_time: "2026-02-28 23:59:59"
 
 """)
-    ) == ['| multisearch [search earliest=\'2026-02-01 00:00:00\' latest=\'2026-02-28 23:59:59\' source=windows-process_creation-* | where LIKE(CommandLine, "%suspicious%")] [search earliest=\'2026-02-01 00:00:00\' latest=\'2026-02-28 23:59:59\' source=windows-network_connection-* | where Initiated="true"] | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 120) * 120) | stats dc(EventID) as unique_rules by sigma_window, Computer | where unique_rules >= 2']
+    ) == ['| multisearch [search earliest=\'2026-02-01 00:00:00\' latest=\'2026-02-28 23:59:59\' source=windows-process_creation-* | where LIKE(CommandLine, "%suspicious%") | eval sigma_rule = \'10000300-0000-0000-0000-000000000003\'] [search earliest=\'2026-02-01 00:00:00\' latest=\'2026-02-28 23:59:59\' source=windows-network_connection-* | where Initiated="true" | eval sigma_rule = \'10000301-0000-0000-0000-000000000003\'] | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 120) * 120) | stats dc(sigma_rule) as unique_rules by sigma_window, Computer | where unique_rules >= 2']
 
 
 def test_custom_attr_correlation_value_count(os_ppl_backend: OpenSearchPPLBackend):
@@ -1793,7 +1793,7 @@ correlation:
 level: high
 
 """)
-    ) == ['| multisearch [search earliest=\'2026-02-01 00:00:00\' latest=\'2026-02-28 23:59:59\' source=windows-process_creation-* | where LIKE(CommandLine, "%suspicious%")] [search earliest=\'2026-02-01 00:00:00\' latest=\'2026-02-28 23:59:59\' source=windows-network_connection-* | where Initiated="true"] | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 120) * 120) | stats dc(EventID) as unique_rules by sigma_window, Computer | where unique_rules >= 2']
+    ) == ['| multisearch [search earliest=\'2026-02-01 00:00:00\' latest=\'2026-02-28 23:59:59\' source=windows-process_creation-* | where LIKE(CommandLine, "%suspicious%") | eval sigma_rule = \'20000300-0000-0000-0000-000000000003\'] [search earliest=\'2026-02-01 00:00:00\' latest=\'2026-02-28 23:59:59\' source=windows-network_connection-* | where Initiated="true" | eval sigma_rule = \'20000301-0000-0000-0000-000000000003\'] | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 120) * 120) | stats dc(sigma_rule) as unique_rules by sigma_window, Computer | where unique_rules >= 2']
 
 def test_option_correlation_value_count():
     backend = OpenSearchPPLBackend(min_time='-7d', max_time='now')
