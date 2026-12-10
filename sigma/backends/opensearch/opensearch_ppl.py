@@ -200,32 +200,38 @@ class OpenSearchPPLBackend(TextQueryBackend):
     }
     
     # All correlation types use the same query structure:
-    # {search} | stats {aggregate} | where {condition}
+    # {search} | eval sigma_window = {window} | stats {aggregate} | where {condition}
     default_correlation_query: ClassVar[Dict[str, str]] = {
-        "default": "{search} | stats {aggregate} | where {condition}"
+        "default": "{search} | eval sigma_window = {window} | stats {aggregate} | where {condition}"
     }
+
+    # Time window of the correlation: events are grouped into fixed windows of the length of the
+    # correlation timespan, aligned to the Unix epoch like span(). span() itself cannot be used,
+    # because OpenSearch 3.4 fails to run stats ... by span(...) after multisearch.
+    correlation_window_expression: ClassVar[str] = (
+        "from_unixtime(floor(unix_timestamp({time_field}) / {seconds}) * {seconds})"
+    )
     
     # Joiner between multiple rule queries (unused but kept for compatibility)
     correlation_search_multi_rule_query_expression_joiner: ClassVar[str] = " "
     
     # Aggregation expressions for different correlation types
     default_aggregation_expression: ClassVar[Dict[str, str]] = {
-        "default": "count() as event_count by {groupby}"
+        "default": "count() as event_count by sigma_window, {groupby}"
     }
     
     event_count_aggregation_expression: ClassVar[Dict[str, str]] = default_aggregation_expression
     
     # Temporal correlations need to count distinct EventIDs to verify all rules matched
-    # and use span() for time-based grouping
     temporal_aggregation_expression: ClassVar[Dict[str, str]] = {
-        "default": "dc(EventID) as unique_rules by span({time_field}, {timespan}), {groupby}"
+        "default": "dc(EventID) as unique_rules by sigma_window, {groupby}"
     }
     temporal_ordered_aggregation_expression: ClassVar[Dict[str, str]] = {
-        "default": "dc(EventID) as unique_rules by span({time_field}, {timespan}), {groupby}"
+        "default": "dc(EventID) as unique_rules by sigma_window, {groupby}"
     }
     
     value_count_aggregation_expression: ClassVar[Dict[str, str]] = {
-        "default": "dc({field}) as value_count by {groupby}"
+        "default": "dc({field}) as value_count by sigma_window, {groupby}"
     }
     
     # Group-by expression templates
@@ -697,6 +703,7 @@ class OpenSearchPPLBackend(TextQueryBackend):
         # Build final query from template
         query = template[method].format(
             search=search,
+            window=self.convert_correlation_window(rule),
             aggregate=aggregate,
             condition=condition,
         )
@@ -782,6 +789,13 @@ class OpenSearchPPLBackend(TextQueryBackend):
         
         return "| multisearch " + " ".join(formatted_subsearches)
     
+    def convert_correlation_window(self, rule: SigmaCorrelationRule) -> str:
+        """Expression for the start of the time window of an event, see correlation_window_expression."""
+        return self.correlation_window_expression.format(
+            time_field=self.escape_and_quote_field(self._time_field),
+            seconds=rule.timespan.seconds,
+        )
+
     def _format_timespan(self, timespan) -> str:
         """Format timespan for PPL query ("5m", "30m", "2h")."""
         if hasattr(timespan, 'spec'):
@@ -825,7 +839,7 @@ class OpenSearchPPLBackend(TextQueryBackend):
         
         groupby = self.convert_correlation_aggregation_groupby_from_template(rule.group_by, method)
         if not groupby:
-            # Without group-by fields, an empty "by" clause or a trailing comma after span(...)
+            # Without group-by fields, an empty "by" clause or a trailing comma after sigma_window
             # would be a syntax error, so the separator in front of {groupby} is dropped.
             template = self.groupby_separator_pattern.sub("", template)
 

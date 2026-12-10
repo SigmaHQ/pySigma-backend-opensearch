@@ -313,8 +313,10 @@ print("Correlation PPL Result: \n" + "\n".join(backend.convert(rules)))
 
 Correlation PPL Result:
 ```
-| search source=windows-security-* | where EventID=4625 AND NOT LIKE(SubjectUserName, "%$") | stats count() as event_count by TargetUserName, TargetDomainName | where event_count >= 10
+| search source=windows-security-* | where EventID=4625 AND NOT LIKE(SubjectUserName, "%$") | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 300) * 300) | stats count() as event_count by sigma_window, TargetUserName, TargetDomainName | where event_count >= 10
 ```
+
+Events are counted in fixed time windows of the length of the correlation `timespan`, aligned to the Unix epoch like `span()`. The window start is calculated with `eval` because OpenSearch 3.4 cannot run `stats ... by span(...)` after `multisearch`.
 
 # Configuration
 

@@ -127,7 +127,7 @@ def test_correlation_time_value_valid(os_ppl_backend: OpenSearchPPLBackend):
         correlation_with_custom("    opensearch_ppl_min_time: '-1d'\n")
     ) == [
         '| search earliest=-1d source=windows-process_creation-* | where Image="test.exe" '
-        "| stats count() as event_count by User | where event_count >= 10"
+        "| eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 300) * 300) | stats count() as event_count by sigma_window, User | where event_count >= 10"
     ]
 
 
