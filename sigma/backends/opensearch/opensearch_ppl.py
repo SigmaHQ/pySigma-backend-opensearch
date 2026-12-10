@@ -682,6 +682,12 @@ class OpenSearchPPLBackend(TextQueryBackend):
                 f"correlation type '{correlation_type}'."
             )
         
+        if getattr(self, f"{correlation_type}_aggregation_expression", None) is None:
+            raise SigmaFeatureNotSupportedByBackendError(
+                f"The OpenSearch PPL backend does not support {correlation_type} correlations.",
+                source=rule.source,
+            )
+
         # Generate the three phases
         search = self.convert_correlation_search(rule)
         aggregate = self.convert_correlation_aggregation_from_template(
