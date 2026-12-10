@@ -232,6 +232,9 @@ class OpenSearchPPLBackend(TextQueryBackend):
     groupby_expression: ClassVar[Dict[str, str]] = {"default": "{fields}"}
     groupby_field_expression: ClassVar[Dict[str, str]] = {"default": "{field}"}
     groupby_field_expression_joiner: ClassVar[Dict[str, str]] = {"default": ", "}
+    # Separator in front of {groupby} in aggregation templates, removed if there are no
+    # group-by fields
+    groupby_separator_pattern: ClassVar[Pattern] = re.compile(r"(?:\s+by\s+|\s*,\s*)(?=\{groupby\})")
     
     # Correlation condition expressions
     default_condition_expression: ClassVar[Dict[str, str]] = {
@@ -820,8 +823,14 @@ class OpenSearchPPLBackend(TextQueryBackend):
         # Format timespan for temporal correlations
         timespan = self._format_timespan(rule.timespan) if hasattr(rule, 'timespan') else "5m"
         
+        groupby = self.convert_correlation_aggregation_groupby_from_template(rule.group_by, method)
+        if not groupby:
+            # Without group-by fields, an empty "by" clause or a trailing comma after span(...)
+            # would be a syntax error, so the separator in front of {groupby} is dropped.
+            template = self.groupby_separator_pattern.sub("", template)
+
         return template.format(
-            groupby=self.convert_correlation_aggregation_groupby_from_template(rule.group_by, method),
+            groupby=groupby,
             field=field,
             time_field=self._time_field,
             timespan=timespan
