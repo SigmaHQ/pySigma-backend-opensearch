@@ -108,6 +108,69 @@ class OpenSearchPPLBackend(TextQueryBackend):
     field_quote: ClassVar[str] = "`"  # Backticks for fields with special chars
     field_quote_pattern: ClassVar[Pattern] = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
     field_quote_pattern_negation: ClassVar[bool] = True  # Quote if pattern does NOT match
+    # Keywords of the PPL lexer (OpenSearchPPLLexer.g4 of OpenSearch 3.4), compared in lower case.
+    # Some of them (e.g. "and", "by", "end", "int", "start", "true") are not accepted as field
+    # names or are read as literals, so field names that are keywords are always quoted.
+    ppl_keywords: ClassVar[frozenset] = frozenset({
+        "a", "abs", "acos", "ad", "add", "adddate", "addtime", "aggregation", "aligntime",
+        "allnum", "allow_leading_wildcard", "analyze_wildcard", "analyzer", "and", "anomaly_rate",
+        "anomaly_score_threshold", "anti", "append", "appendcol", "appendpipe", "array",
+        "array_length", "as", "asc", "ascii", "asin", "atan", "atan2", "auto", "avg", "between",
+        "bin", "bins", "boolean", "boost", "brain", "bucket_nullable", "buffer_limit", "by", "c",
+        "case", "cast", "category_field", "cbrt", "ceil", "ceiling", "centroids", "chart",
+        "cidrmatch", "coalesce", "concat", "concat_ws", "consecutive", "conv", "convert_tz",
+        "cos", "cosh", "cost", "cot", "count", "countfield", "crc32", "cross", "cume_dist",
+        "curdate", "current", "current_date", "current_time", "current_timestamp", "curtime",
+        "cutoff_frequency", "d", "datasources", "date", "date_add", "date_format", "date_sub",
+        "datediff", "datetime", "day", "day_hour", "day_microsecond", "day_minute",
+        "day_of_month", "day_of_week", "day_of_year", "day_second", "dayname", "dayofmonth",
+        "dayofweek", "dayofyear", "dc", "dedup", "dedup_splitvalues", "default_field",
+        "default_operator", "degrees", "delim", "dense_rank", "desc", "describe", "distance_type",
+        "distinct_count", "distinct_count_approx", "divide", "double", "e", "earliest", "else",
+        "enable_position_increments", "end", "escape", "estdc", "estdc_error", "eval",
+        "eventstats", "exists", "exp", "expand", "explain", "expm1", "extended", "extract",
+        "false", "field", "fields", "fillnull", "filter", "first", "flags", "flatten", "float",
+        "floor", "forall", "frequency_threshold_percentage", "from", "from_days", "from_unixtime",
+        "full", "fuzziness", "fuzzy_max_expansions", "fuzzy_prefix_length", "fuzzy_rewrite",
+        "fuzzy_transpositions", "geoip", "get_format", "global", "grok", "head", "hour",
+        "hour_microsecond", "hour_minute", "hour_of_day", "hour_second", "if", "ifnull", "ilike",
+        "in", "index", "inner", "input", "int", "integer", "interval", "ip", "isblank", "isempty",
+        "isnotnull", "isnull", "ispresent", "iterations", "join", "json", "json_append",
+        "json_array", "json_array_length", "json_delete", "json_extend", "json_extract",
+        "json_keys", "json_object", "json_set", "json_valid", "keepempty", "kmeans", "label",
+        "last", "last_day", "latest", "left", "length", "lenient", "like", "limit", "list", "ln",
+        "localtime", "localtimestamp", "locate", "log", "long", "lookup", "low_freq_operator",
+        "lower", "ltrim", "makedate", "maketime", "match", "match_bool_prefix", "match_phrase",
+        "match_phrase_prefix", "max", "max_determinized_states", "max_expansions", "max_match",
+        "max_sample_count", "md5", "mean", "median", "method", "microsecond", "millisecond",
+        "min", "minimum_should_match", "minspan", "minute", "minute_microsecond", "minute_of_day",
+        "minute_of_hour", "minute_second", "ml", "mod", "mode", "modulus", "month",
+        "month_of_year", "monthname", "multi_match", "multiply", "multisearch", "mvappend",
+        "mvdedup", "mvindex", "mvjoin", "new_field", "not", "now", "nth", "ntile", "nullif",
+        "nullstr", "num", "number_of_trees", "offset_field", "on", "operator", "or", "otherstr",
+        "outer", "output", "output_after", "over", "override", "overwrite", "parse", "partitions",
+        "path", "pattern", "patterns", "per_day", "per_hour", "per_minute", "per_second", "perc",
+        "percent_rank", "percentile", "percentile_approx", "period_add", "period_diff",
+        "phrase_slop", "pi", "position", "pow", "power", "prefix_length", "punct", "quarter",
+        "query_string", "quote_analyzer", "quote_field_suffix", "radians", "rand", "range",
+        "rank", "rare", "rate", "reduce", "regex", "regexp", "regexp_replace", "rename",
+        "replace", "reset_after", "reset_before", "reverse", "rewrite", "rex", "right", "rint",
+        "round", "row_number", "rtrim", "sample_size", "search", "sec_to_time", "second",
+        "second_microsecond", "second_of_minute", "sed", "semi", "sha1", "sha2", "shingle_size",
+        "show", "show_numbered_token", "showcount", "sign", "signum", "simple", "simple_pattern",
+        "simple_query_string", "sin", "sinh", "slop", "sma", "sort", "source", "span",
+        "sparkline", "spath", "sqrt", "standard", "start", "stats", "stddev_pop", "stddev_samp",
+        "stdev", "stdevp", "str", "str_to_date", "strcmp", "streamstats", "strftime", "string",
+        "subdate", "substr", "substring", "subtime", "subtract", "sum", "sumsq", "sysdate",
+        "table", "take", "tan", "tie_breaker", "time", "time_decay", "time_field", "time_format",
+        "time_to_sec", "time_zone", "timechart", "timediff", "timefield", "timestamp",
+        "timestampadd", "timestampdiff", "to_days", "to_seconds", "top", "tostring",
+        "training_data_size", "transform", "trendline", "trim", "true", "truncate", "type",
+        "typeof", "unix_timestamp", "upper", "usenull", "useother", "using", "utc_date",
+        "utc_time", "utc_timestamp", "value", "values", "var_pop", "var_samp",
+        "variable_count_threshold", "week", "week_of_year", "weekday", "where", "window", "with",
+        "wma", "xor", "year", "year_month", "yearweek", "zero_terms_query",
+    })
     
     # String quoting and escaping  
     str_quote: ClassVar[str] = '"'  # Double quotes for string values
@@ -296,6 +359,8 @@ class OpenSearchPPLBackend(TextQueryBackend):
                 f"The OpenSearch PPL backend does not support the field name '{field_name}' "
                 "because it contains a backtick or a backslash."
             )
+        if field_name.lower() in self.ppl_keywords:
+            return self.field_quote + field_name + self.field_quote
         return super().escape_and_quote_field(field_name)
 
     def convert_condition_field_eq_val_cidr(
