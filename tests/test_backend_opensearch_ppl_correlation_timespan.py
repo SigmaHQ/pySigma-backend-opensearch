@@ -78,7 +78,7 @@ def window(seconds: int) -> str:
         ),
         (
             "  type: temporal\n  rules: [base_rule_1, base_rule_2]\n",
-            "stats dc(EventID) as unique_rules by sigma_window, User | where unique_rules >= 2",
+            "stats dc(sigma_rule) as unique_rules by sigma_window, User | where unique_rules >= 2",
         ),
     ],
 )

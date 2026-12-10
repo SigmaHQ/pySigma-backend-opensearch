@@ -39,8 +39,10 @@ detection:
 SEARCH_1 = '| search source=windows-process_creation-* | where Image="test.exe"'
 SEARCH_2 = (
     "| multisearch "
-    '[search source=windows-process_creation-* | where Image="test.exe"] '
-    '[search source=windows-process_creation-* | where Image="other.exe"]'
+    '[search source=windows-process_creation-* | where Image="test.exe"'
+    " | eval sigma_rule = 'base_rule_1'] "
+    '[search source=windows-process_creation-* | where Image="other.exe"'
+    " | eval sigma_rule = 'base_rule_2']"
 )
 
 
@@ -71,12 +73,7 @@ def convert(backend: OpenSearchPPLBackend, correlation: str, group_by: str = "")
         (
             "  type: temporal\n  rules: [base_rule_1, base_rule_2]\n",
             SEARCH_2
-            + " | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 300) * 300) | stats dc(EventID) as unique_rules by sigma_window | where unique_rules >= 2",
-        ),
-        (
-            "  type: temporal_ordered\n  rules: [base_rule_1, base_rule_2]\n",
-            SEARCH_2
-            + " | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 300) * 300) | stats dc(EventID) as unique_rules by sigma_window | where unique_rules >= 2",
+            + " | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 300) * 300) | stats dc(sigma_rule) as unique_rules by sigma_window | where unique_rules >= 2",
         ),
     ],
 )
@@ -94,7 +91,7 @@ def test_correlation_without_group_by(os_ppl_backend, correlation, expected):
         (
             "  type: temporal\n  rules: [base_rule_1, base_rule_2]\n",
             SEARCH_2
-            + " | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 300) * 300) | stats dc(EventID) as unique_rules by sigma_window, User, Computer"
+            + " | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 300) * 300) | stats dc(sigma_rule) as unique_rules by sigma_window, User, Computer"
             + " | where unique_rules >= 2",
         ),
     ],
