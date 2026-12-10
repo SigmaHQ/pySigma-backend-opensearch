@@ -45,6 +45,8 @@ The PPL backend fully supports Sigma correlation rules, enabling detection of co
 * **value_count** - Count distinct values of a field (e.g., password spraying)
 * **temporal** - Multiple different events within a time window (e.g., multi-stage attacks)
 
+value_sum, value_avg, value_percentile and value_median correlations are not supported and are rejected with an error.
+
 # Howto
 
 ## Create Output - sigma-cli
