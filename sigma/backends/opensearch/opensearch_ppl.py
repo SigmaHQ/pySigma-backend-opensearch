@@ -11,6 +11,7 @@ Supports:
 """
 from typing import ClassVar, Optional, Pattern, Dict, Union, Any, List
 import re
+from datetime import datetime, timezone
 from enum import Enum
 
 from sigma.conversion.base import TextQueryBackend
@@ -609,11 +610,26 @@ class OpenSearchPPLBackend(TextQueryBackend):
             # Remove the dash/plus and keep the time unit as-is
             return time_str
         
-        # Handle absolute timestamps - wrap in quotes
-        # PPL doesn't accept ISO8601 format with 'T', so convert to space
-        # Convert "2024-01-01T00:00:00" to "2024-01-01 00:00:00"
-        time_str = time_str.replace('T', ' ')
-        return f"'{time_str}'"
+        # Absolute timestamps are converted to the documented format yyyy-MM-dd HH:mm:ss.
+        # PPL rejects the ISO 8601 separator T and time zones, so times with a time zone are
+        # converted to UTC.
+        return f"'{self._format_absolute_time(time_str)}'"
+
+    @staticmethod
+    def _format_absolute_time(time_str: str) -> str:
+        """Convert an absolute time to yyyy-MM-dd HH:mm:ss[.fraction] in UTC."""
+        try:
+            timestamp = datetime.fromisoformat(time_str)
+        except ValueError:
+            raise SigmaFeatureNotSupportedByBackendError(
+                f"The OpenSearch PPL backend does not support the time value '{time_str}'."
+            )
+        if timestamp.tzinfo is not None:
+            timestamp = timestamp.astimezone(timezone.utc).replace(tzinfo=None)
+        formatted = timestamp.strftime("%Y-%m-%d %H:%M:%S")
+        if timestamp.microsecond:
+            formatted += f".{timestamp.microsecond:06d}".rstrip("0")
+        return formatted
     
     ### Correlation rule conversion methods ###
     
