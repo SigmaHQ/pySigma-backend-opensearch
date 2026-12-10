@@ -55,7 +55,7 @@ def correlation_with_custom(custom: str) -> SigmaCollection:
     )
 
 
-SUFFIX = ' source=windows-process_creation-* | where CommandLine="test"'
+SUFFIX = ' source=windows-process_creation-* | where LIKE(CommandLine, "test", false)'
 
 
 # Supported time values keep their current output.
@@ -126,7 +126,7 @@ def test_correlation_time_value_valid(os_ppl_backend: OpenSearchPPLBackend):
     assert os_ppl_backend.convert(
         correlation_with_custom("    opensearch_ppl_min_time: '-1d'\n")
     ) == [
-        '| search earliest=-1d source=windows-process_creation-* | where Image="test.exe" '
+        '| search earliest=-1d source=windows-process_creation-* | where LIKE(Image, "test.exe", false) '
         "| stats count() as event_count by User | where event_count >= 10"
     ]
 

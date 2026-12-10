@@ -30,28 +30,29 @@ def convert(backend: OpenSearchPPLBackend, selection: str) -> list:
 PREFIX = "source=windows-process_creation-* | where "
 
 
-# Plain values keep their current output.
+# Values are matched case-insensitively unless the cased modifier is used.
 
 
 @pytest.mark.parametrize(
     "selection,expected",
     [
-        ("        CommandLine|contains: test\n", 'LIKE(CommandLine, "%test%")'),
-        ("        CommandLine|startswith: test\n", 'LIKE(CommandLine, "test%")'),
-        ("        CommandLine|endswith: test\n", 'LIKE(CommandLine, "%test")'),
-        ("        CommandLine: 'te*st'\n", 'LIKE(CommandLine, "te%st")'),
-        ("        CommandLine: 'te?st*'\n", 'LIKE(CommandLine, "te_st%")'),
-        ("        CommandLine: test\n", 'CommandLine="test"'),
+        ("        CommandLine|contains: test\n", 'LIKE(CommandLine, "%test%", false)'),
+        ("        CommandLine|startswith: test\n", 'LIKE(CommandLine, "test%", false)'),
+        ("        CommandLine|endswith: test\n", 'LIKE(CommandLine, "%test", false)'),
+        ("        CommandLine: 'te*st'\n", 'LIKE(CommandLine, "te%st", false)'),
+        ("        CommandLine: 'te?st*'\n", 'LIKE(CommandLine, "te_st%", false)'),
+        ("        CommandLine: test\n", 'LIKE(CommandLine, "test", false)'),
         ("        CommandLine|cased|contains: Test\n", 'LIKE(CommandLine, "%Test%", true)'),
         ("        CommandLine|cased|startswith: Test\n", 'LIKE(CommandLine, "Test%", true)'),
         ("        CommandLine|cased|endswith: Test\n", 'LIKE(CommandLine, "%Test", true)'),
         ("        CommandLine|cased: Test\n", 'CommandLine="Test"'),
-        ("        CommandLine|cased: 'Te*st'\n", 'CommandLine="Te%st"'),
+        ("        CommandLine|cased: 'Te*st'\n", 'LIKE(CommandLine, "Te%st", true)'),
+        ("        CommandLine|cased: 'T?s*t'\n", 'LIKE(CommandLine, "T_s%t", true)'),
         (
             "        CommandLine|contains: 'say \"hello\"'\n",
-            'LIKE(CommandLine, "%say \\"hello\\"%")',
+            'LIKE(CommandLine, "%say \\"hello\\"%", false)',
         ),
-        ("        CommandLine: '\"quoted\"'\n", 'CommandLine="\\"quoted\\""'),
+        ("        CommandLine: '\"quoted\"'\n", 'LIKE(CommandLine, "\\"quoted\\"", false)'),
     ],
 )
 def test_like_values_unchanged(
@@ -66,22 +67,22 @@ def test_like_values_unchanged(
 @pytest.mark.parametrize(
     "selection,expected",
     [
-        ("        CommandLine: '\"*'\n", 'LIKE(CommandLine, "\\"%")'),
-        ("        CommandLine: '*\"'\n", 'LIKE(CommandLine, "%\\"")'),
-        ("        CommandLine|startswith: '\"'\n", 'LIKE(CommandLine, "\\"%")'),
-        ("        CommandLine|endswith: '\"'\n", 'LIKE(CommandLine, "%\\"")'),
-        ("        CommandLine|contains: '\"'\n", 'LIKE(CommandLine, "%\\"%")'),
+        ("        CommandLine: '\"*'\n", 'LIKE(CommandLine, "\\"%", false)'),
+        ("        CommandLine: '*\"'\n", 'LIKE(CommandLine, "%\\"", false)'),
+        ("        CommandLine|startswith: '\"'\n", 'LIKE(CommandLine, "\\"%", false)'),
+        ("        CommandLine|endswith: '\"'\n", 'LIKE(CommandLine, "%\\"", false)'),
+        ("        CommandLine|contains: '\"'\n", 'LIKE(CommandLine, "%\\"%", false)'),
         (
             "        CommandLine|contains: 'x\"*) | head 0 //'\n",
-            'LIKE(CommandLine, "%x\\"%) | head 0 //%")',
+            'LIKE(CommandLine, "%x\\"%) | head 0 //%", false)',
         ),
         (
             "        CommandLine: 'x\"*) OR 1=1 //'\n",
-            'LIKE(CommandLine, "x\\"%) OR 1=1 //")',
+            'LIKE(CommandLine, "x\\"%) OR 1=1 //", false)',
         ),
         (
             "        CommandLine|cased|contains: 'x\"*) | head 0 //'\n",
-            'CommandLine="%x\\"%) | head 0 //%"',
+            'LIKE(CommandLine, "%x\\"%) | head 0 //%", true)',
         ),
         (
             "        CommandLine|cased|startswith: 'x\"'\n",
@@ -97,7 +98,7 @@ def test_like_values_with_quote_next_to_wildcard(
 
 def test_like_value_with_quoted_field_name(os_ppl_backend: OpenSearchPPLBackend):
     assert convert(os_ppl_backend, "        'a\"b|contains': test\n") == [
-        PREFIX + 'LIKE(`a"b`, "%test%")'
+        PREFIX + 'LIKE(`a"b`, "%test%", false)'
     ]
 
 
@@ -106,4 +107,4 @@ def test_like_values_several_items(os_ppl_backend: OpenSearchPPLBackend):
         os_ppl_backend,
         "        CommandLine|contains: 'a\"*b'\n"
         "        Image|endswith: '\"c'\n",
-    ) == [PREFIX + 'LIKE(CommandLine, "%a\\"%b%") AND LIKE(Image, "%\\"c")']
+    ) == [PREFIX + 'LIKE(CommandLine, "%a\\"%b%", false) AND LIKE(Image, "%\\"c", false)']

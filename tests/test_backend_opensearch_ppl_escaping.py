@@ -44,7 +44,29 @@ def unquote(literal: str) -> str:
     return "".join(result)
 
 
-# Exact matches (= and in): backslashes are kept, % and _ are plain characters.
+# Exact matches of values without letters (= and in): backslashes are kept, % and _ are plain
+# characters.
+
+
+@pytest.mark.parametrize(
+    "selection,expected",
+    [
+        (r"        Path: '\1\2.3'" "\n", r'Path="\\1\\2.3"'),
+        ("        Port: '1_2'\n", 'Port="1_2"'),
+        ("        CommandLine: '100%'\n", 'CommandLine="100%"'),
+        (r"        Path: ['\1_2', '3%4']" "\n", r'Path in ("\\1_2", "3%4")'),
+        (r"        CommandLine|cased: 'A\B'" "\n", r'CommandLine="A\\B"'),
+        (r"        CommandLine|cased: ['A\B', 'c%d']" "\n", r'CommandLine in ("A\\B", "c%d")'),
+        (r"        CommandLine: '1\*2'" "\n", 'CommandLine="1*2"'),
+        (r"        CommandLine: '1\\\\2'" "\n", r'CommandLine="1\\\\2"'),
+        (r"""        CommandLine: '1\"2'""" "\n", r'CommandLine="1\\\"2"'),
+    ],
+)
+def test_exact_values(os_ppl_backend: OpenSearchPPLBackend, selection: str, expected: str):
+    assert convert(os_ppl_backend, selection) == expected
+
+
+# Exact matches of values with letters are case-insensitive LIKE patterns without wildcards.
 
 
 @pytest.mark.parametrize(
@@ -52,21 +74,21 @@ def unquote(literal: str) -> str:
     [
         (
             r"        Image: 'C:\Windows\System32\cmd.exe'" "\n",
-            r'Image="C:\\Windows\\System32\\cmd.exe"',
+            r'LIKE(Image, "C:\\\\Windows\\\\System32\\\\cmd.exe", false)',
         ),
-        ("        User: 'svc_backup'\n", 'User="svc_backup"'),
-        ("        CommandLine: '100%'\n", 'CommandLine="100%"'),
+        ("        User: 'svc_backup'\n", r'LIKE(User, "svc\\_backup", false)'),
         (
             r"        Image: ['C:\a_b', 'c%d']" "\n",
-            r'Image in ("C:\\a_b", "c%d")',
+            r'LIKE(Image, "C:\\\\a\\_b", false) OR LIKE(Image, "c\\%d", false)',
         ),
-        (r"        CommandLine|cased: 'A\B'" "\n", r'CommandLine="A\\B"'),
-        (r"        CommandLine: 'a\*b'" "\n", 'CommandLine="a*b"'),
-        (r"        CommandLine: 'a\\\\b'" "\n", r'CommandLine="a\\\\b"'),
-        (r"""        CommandLine: 'a\"b'""" "\n", r'CommandLine="a\\\"b"'),
+        (r"        CommandLine: 'a\*b'" "\n", 'LIKE(CommandLine, "a*b", false)'),
+        (r"        CommandLine: 'a\\\\b'" "\n", r'LIKE(CommandLine, "a\\\\\\\\b", false)'),
+        (r"""        CommandLine: 'a\"b'""" "\n", r'LIKE(CommandLine, "a\\\\\"b", false)'),
     ],
 )
-def test_exact_values(os_ppl_backend: OpenSearchPPLBackend, selection: str, expected: str):
+def test_exact_values_with_letters(
+    os_ppl_backend: OpenSearchPPLBackend, selection: str, expected: str
+):
     assert convert(os_ppl_backend, selection) == expected
 
 
@@ -76,22 +98,22 @@ def test_exact_values(os_ppl_backend: OpenSearchPPLBackend, selection: str, expe
 @pytest.mark.parametrize(
     "selection,expected",
     [
-        (r"        Image|endswith: '\cmd.exe'" "\n", r'LIKE(Image, "%\\\\cmd.exe")'),
+        (r"        Image|endswith: '\cmd.exe'" "\n", r'LIKE(Image, "%\\\\cmd.exe", false)'),
         (
             r"        TargetFilename|startswith: 'C:\Windows\'" "\n",
-            r'LIKE(TargetFilename, "C:\\\\Windows_%")',
+            r'LIKE(TargetFilename, "C:\\\\Windows_%", false)',
         ),
         # Backslashes directly before a wildcard become _, see convert_value_str.
-        (r"        TargetFilename|contains: '\Temp\'" "\n", r'LIKE(TargetFilename, "%\\\\Temp_%")'),
-        (r"        CommandLine|contains: '\\\\'" "\n", r'LIKE(CommandLine, "%\\\\\\\\%")'),
-        ("        User|contains: 'svc_'\n", r'LIKE(User, "%svc\\_%")'),
-        ("        CommandLine|contains: '100%'\n", r'LIKE(CommandLine, "%100\\%%")'),
-        ("        CommandLine: 'a_b*'\n", r'LIKE(CommandLine, "a\\_b%")'),
-        ("        CommandLine: 'a?b*'\n", 'LIKE(CommandLine, "a_b%")'),
-        (r"        CommandLine|endswith: '\'" "\n", r'LIKE(CommandLine, "%\\\\")'),
-        (r"        CommandLine: '\\*\\'" "\n", r'LIKE(CommandLine, "\\\\%\\\\")'),
-        (r"        CommandLine: 'a\*b*'" "\n", 'LIKE(CommandLine, "a*b%")'),
-        (r"""        CommandLine|contains: 'a\"b'""" "\n", r'LIKE(CommandLine, "%a\\\\\"b%")'),
+        (r"        TargetFilename|contains: '\Temp\'" "\n", r'LIKE(TargetFilename, "%\\\\Temp_%", false)'),
+        (r"        CommandLine|contains: '\\\\'" "\n", r'LIKE(CommandLine, "%\\\\\\\\%", false)'),
+        ("        User|contains: 'svc_'\n", r'LIKE(User, "%svc\\_%", false)'),
+        ("        CommandLine|contains: '100%'\n", r'LIKE(CommandLine, "%100\\%%", false)'),
+        ("        CommandLine: 'a_b*'\n", r'LIKE(CommandLine, "a\\_b%", false)'),
+        ("        CommandLine: 'a?b*'\n", 'LIKE(CommandLine, "a_b%", false)'),
+        (r"        CommandLine|endswith: '\'" "\n", r'LIKE(CommandLine, "%\\\\", false)'),
+        (r"        CommandLine: '\\*\\'" "\n", r'LIKE(CommandLine, "\\\\%\\\\", false)'),
+        (r"        CommandLine: 'a\*b*'" "\n", 'LIKE(CommandLine, "a*b%", false)'),
+        (r"""        CommandLine|contains: 'a\"b'""" "\n", r'LIKE(CommandLine, "%a\\\\\"b%", false)'),
         (
             r"        CommandLine|cased|contains: 'C:\x_'" "\n",
             r'LIKE(CommandLine, "%C:\\\\x\\_%", true)',
@@ -139,8 +161,8 @@ def test_like_pattern_matches_value(
 
     yaml_value = value.replace("\\", "\\\\").replace('"', '\\"')
     query = convert(os_ppl_backend, f'        CommandLine|contains: "{yaml_value}"\n')
-    assert query.startswith("LIKE(CommandLine, ") and query.endswith(")")
-    pattern = unquote(query[len("LIKE(CommandLine, ") : -1])
+    assert query.startswith("LIKE(CommandLine, ") and query.endswith(", false)")
+    pattern = unquote(query[len("LIKE(CommandLine, ") : -len(", false)")])
     regex = like_pattern_to_regex(pattern)
     assert re.match(regex, matching, re.S)
     assert not re.match(regex, not_matching, re.S)
