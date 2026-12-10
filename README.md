@@ -335,6 +335,7 @@ custom:
   opensearch_ppl_index: "custom-logs-*"        # Override default index pattern
   opensearch_ppl_min_time: "-30d"              # Set query time window start
   opensearch_ppl_max_time: "now"               # Set query time window end
+  opensearch_ppl_time_field: "event.created"   # Time field of correlation windows (correlation rules, default @timestamp)
 ```
 
 ### Example with Custom Attributes
