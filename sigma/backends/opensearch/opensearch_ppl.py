@@ -546,7 +546,14 @@ class OpenSearchPPLBackend(TextQueryBackend):
         """
         if ('custom' in rule.custom_attributes and 
             OpenSearchPPLCustomAttributes.TIME_FIELD.value in rule.custom_attributes['custom']):
-            return rule.custom_attributes['custom'][OpenSearchPPLCustomAttributes.TIME_FIELD.value]
+            time_field = rule.custom_attributes['custom'][OpenSearchPPLCustomAttributes.TIME_FIELD.value]
+            if not isinstance(time_field, str) or not time_field:
+                raise SigmaFeatureNotSupportedByBackendError(
+                    f"The OpenSearch PPL backend does not support the time field '{time_field}' "
+                    f"in custom attribute '{OpenSearchPPLCustomAttributes.TIME_FIELD.value}'.",
+                    source=rule.source,
+                )
+            return time_field
         return self._time_field
     
     def _get_min_time(self, rule: SigmaRule) -> Optional[str]:
@@ -826,7 +833,7 @@ class OpenSearchPPLBackend(TextQueryBackend):
     def convert_correlation_window(self, rule: SigmaCorrelationRule) -> str:
         """Expression for the start of the time window of an event, see correlation_window_expression."""
         return self.correlation_window_expression.format(
-            time_field=self.escape_and_quote_field(self._time_field),
+            time_field=self.escape_and_quote_field(self._get_time_field(rule)),
             seconds=rule.timespan.seconds,
         )
 
@@ -880,7 +887,7 @@ class OpenSearchPPLBackend(TextQueryBackend):
         return template.format(
             groupby=groupby,
             field=field,
-            time_field=self._time_field,
+            time_field=self._get_time_field(rule),
             timespan=timespan
         )
     
