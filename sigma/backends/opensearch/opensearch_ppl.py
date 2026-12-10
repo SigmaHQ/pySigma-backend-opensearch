@@ -74,7 +74,6 @@ class OpenSearchPPLBackend(TextQueryBackend):
     name: ClassVar[str] = "OpenSearch PPL Backend"
     formats: ClassVar[Dict[str, str]] = {
         "default": "Plain PPL queries",
-        "kibana": "Kibana dashboard format (future)",
     }
     requires_pipeline: ClassVar[bool] = False
 
