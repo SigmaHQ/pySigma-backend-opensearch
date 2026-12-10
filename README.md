@@ -47,6 +47,8 @@ The PPL backend fully supports Sigma correlation rules, enabling detection of co
 
 Temporal correlations mark the events of each referenced rule with `eval sigma_rule = '<rule name>'` and count the distinct rules per time window. **temporal_ordered** correlations are not supported, because this count cannot check the order of the events.
 
+Field aliases of a correlation rule are set in each subsearch with `eval <alias> = <field>`, so `group-by` and `value_count` fields can use the alias names.
+
 # Howto
 
 ## Create Output - sigma-cli

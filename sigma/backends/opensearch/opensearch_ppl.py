@@ -17,6 +17,7 @@ from sigma.conversion.base import TextQueryBackend
 from sigma.conversion.state import ConversionState
 from sigma.correlations import (
     SigmaCorrelationRule,
+    SigmaRuleReference,
     SigmaCorrelationTypeLiteral,
     SigmaCorrelationType,
 )
@@ -227,6 +228,8 @@ class OpenSearchPPLBackend(TextQueryBackend):
     temporal_aggregation_expression: ClassVar[Dict[str, str]] = {
         "default": "dc(sigma_rule) as unique_rules by sigma_window, {groupby}"
     }
+    # Sets an alias field defined in the correlation rule in the events of a subsearch
+    correlation_alias_expression: ClassVar[str] = "{query} | eval {alias} = {field}"
     # Marks the events of a subsearch of a temporal correlation with the referenced rule
     correlation_rule_name_expression: ClassVar[str] = "{query} | eval sigma_rule = '{rule}'"
     
@@ -745,6 +748,7 @@ class OpenSearchPPLBackend(TextQueryBackend):
         for rule_reference in rule.rules:
             referred_rule = rule_reference.rule
             for query in referred_rule.get_conversion_result():
+                query = self.convert_correlation_aliases(rule, rule_reference, query)
                 if rule.type == SigmaCorrelationType.TEMPORAL:
                     query = self.correlation_rule_name_expression.format(
                         query=query,
@@ -797,6 +801,28 @@ class OpenSearchPPLBackend(TextQueryBackend):
         
         return "| multisearch " + " ".join(formatted_subsearches)
     
+    def convert_correlation_aliases(
+        self, rule: SigmaCorrelationRule, rule_reference: SigmaRuleReference, query: str
+    ) -> str:
+        """
+        Set the alias fields of the correlation rule in the events of a subsearch.
+
+        The value of each alias field is copied from the field that the alias definition maps
+        to the referred rule, so group-by and value_count fields can use the alias name. Alias
+        mappings refer to a rule by its name or ID.
+        """
+        referred_rule = rule_reference.rule
+        names = {rule_reference.reference, referred_rule.name, str(referred_rule.id)}
+        for alias in rule.aliases:
+            for alias_reference, field in alias.mapping.items():
+                if alias_reference.reference in names:
+                    query = self.correlation_alias_expression.format(
+                        query=query,
+                        alias=self.escape_and_quote_field(alias.alias),
+                        field=self.escape_and_quote_field(field),
+                    )
+        return query
+
     def convert_correlation_window(self, rule: SigmaCorrelationRule) -> str:
         """Expression for the start of the time window of an event, see correlation_window_expression."""
         return self.correlation_window_expression.format(
