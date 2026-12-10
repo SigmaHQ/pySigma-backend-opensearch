@@ -54,20 +54,20 @@ def correlation_rule(correlation: str) -> SigmaCollection:
 
 def test_field_name_with_dash_is_quoted(os_ppl_backend: OpenSearchPPLBackend):
     assert os_ppl_backend.convert(detection_rule("        c-uri: test\n")) == [
-        'source=windows-process_creation-* | where `c-uri`="test"'
+        'source=windows-process_creation-* | where LIKE(`c-uri`, "test", false)'
     ]
 
 
 def test_field_name_with_dot_is_quoted(os_ppl_backend: OpenSearchPPLBackend):
     assert os_ppl_backend.convert(detection_rule("        process.name: test\n")) == [
-        'source=windows-process_creation-* | where `process.name`="test"'
+        'source=windows-process_creation-* | where LIKE(`process.name`, "test", false)'
     ]
 
 
 def test_plain_field_names_are_unchanged(os_ppl_backend: OpenSearchPPLBackend):
     assert os_ppl_backend.convert(
         detection_rule("        Image: test.exe\n        User|fieldref: TargetUser\n")
-    ) == ['source=windows-process_creation-* | where Image="test.exe" AND User=TargetUser']
+    ) == ['source=windows-process_creation-* | where LIKE(Image, "test.exe", false) AND User=TargetUser']
 
 
 # Field names containing the identifier quote or the escape character are rejected.
@@ -151,7 +151,7 @@ def test_correlation_groupby_plain_fields_are_unchanged(os_ppl_backend: OpenSear
             "        gte: 10\n"
         )
     ) == [
-        '| search source=windows-process_creation-* | where Image="test.exe" '
+        '| search source=windows-process_creation-* | where LIKE(Image, "test.exe", false) '
         "| stats count() as event_count by User, Computer | where event_count >= 10"
     ]
 
@@ -166,7 +166,7 @@ def test_correlation_groupby_field_is_quoted(os_ppl_backend: OpenSearchPPLBacken
             "        gte: 10\n"
         )
     ) == [
-        '| search source=windows-process_creation-* | where Image="test.exe" '
+        '| search source=windows-process_creation-* | where LIKE(Image, "test.exe", false) '
         "| stats count() as event_count by `User | head 0 | eval x=1` "
         "| where event_count >= 10"
     ]
@@ -198,7 +198,7 @@ def test_value_count_plain_field_is_unchanged(os_ppl_backend: OpenSearchPPLBacke
             "        gte: 3\n"
         )
     ) == [
-        '| search source=windows-process_creation-* | where Image="test.exe" '
+        '| search source=windows-process_creation-* | where LIKE(Image, "test.exe", false) '
         "| stats dc(TargetUserName) as value_count by User | where value_count >= 3"
     ]
 
@@ -214,7 +214,7 @@ def test_value_count_field_is_quoted(os_ppl_backend: OpenSearchPPLBackend):
             "        gte: 1\n"
         )
     ) == [
-        '| search source=windows-process_creation-* | where Image="test.exe" '
+        '| search source=windows-process_creation-* | where LIKE(Image, "test.exe", false) '
         "| stats dc(`x) as value_count by User | head 0 | stats dc(y`) as value_count "
         "by User | where value_count >= 1"
     ]

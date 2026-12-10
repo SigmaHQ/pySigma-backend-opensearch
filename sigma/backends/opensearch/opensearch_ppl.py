@@ -30,6 +30,7 @@ from sigma.rule import SigmaRule
 from sigma.types import (
     SigmaCompareExpression,
     SigmaRegularExpression,
+    SigmaCasedString,
     SigmaString,
     SpecialChars,
 )
@@ -129,23 +130,20 @@ class OpenSearchPPLBackend(TextQueryBackend):
     str_literal_escaped: ClassVar[str] = '\\"'
     like_pattern_escaped: ClassVar[str] = "\\%_"
     
-    # String matching operators with PPL's LIKE() function
-    # PPL uses: LIKE(field, "pattern") with % for wildcards  
-    # PPL uses: field = "exact" for exact match
-    # Template values will be auto-quoted by str_quote
-    # startswith, endswith and contains are not defined separately: values with wildcards
-    # (including the ones added by these modifiers) are converted with
-    # wildcard_match_expression, so the % wildcards are part of the quoted pattern.
+    # String matching
+    # Sigma matches strings case-insensitively unless the cased modifier is used. PPL's = and
+    # in compare case-sensitively, and LIKE without a third argument depends on the cluster
+    # setting plugins.ppl.syntax.legacy.preferred. Therefore:
+    # - values with wildcards (including the ones added by contains, startswith and endswith)
+    #   become LIKE(field, "pattern", false), or LIKE(field, "pattern", true) with cased
+    # - values without wildcards become LIKE(field, "value", false), or field="value" with
+    #   cased. Values without letters that have a case (numbers, IP addresses) keep
+    #   field="value", because LIKE only accepts string fields.
+    # See convert_condition_field_eq_val_str and convert_condition_field_eq_val_str_case_sensitive.
     startswith_expression: ClassVar[Optional[str]] = None
     endswith_expression: ClassVar[Optional[str]] = None
     contains_expression: ClassVar[Optional[str]] = None
-    wildcard_match_expression: ClassVar[str] = 'LIKE({field}, {value})'
-    
-    # Case-sensitive string matching with 'cased' modifier
-    # PPL LIKE function with third parameter set to true enables case-sensitive matching
-    # Format: LIKE(field, "pattern", true)
-    # Used for case-sensitive startswith, endswith and contains, see
-    # convert_condition_field_eq_val_str_case_sensitive.
+    wildcard_match_expression: ClassVar[str] = 'LIKE({field}, {value}, false)'
     case_sensitive_match_expression: ClassVar[str] = '{field}={value}'
     case_sensitive_wildcard_match_expression: ClassVar[str] = 'LIKE({field}, {value}, true)'
     case_sensitive_startswith_expression: ClassVar[Optional[str]] = None
@@ -321,30 +319,69 @@ class OpenSearchPPLBackend(TextQueryBackend):
 
     ### String value conversion ###
 
+    @staticmethod
+    def _has_cased_chars(s: SigmaString) -> bool:
+        """True if the plain parts of the string contain characters with upper and lower case."""
+        plain = "".join(part for part in s.s if isinstance(part, str))
+        return plain.lower() != plain.upper()
+
+    def convert_condition_field_eq_val_str(
+        self, cond: ConditionFieldEqualsValueExpression, state: ConversionState
+    ) -> str:
+        """
+        Convert case-insensitive string matches, the Sigma default.
+
+        Values with wildcards and values with letters are matched with LIKE(..., false). The
+        value is then a LIKE pattern, so % and _ in it are escaped. Other values are compared
+        with =.
+        """
+        value = cond.value
+        field = self.escape_and_quote_field(cond.field)
+        if value.contains_special():
+            return self.wildcard_match_expression.format(
+                field=field, value=self.convert_value_str(value, state)
+            )
+        if self._has_cased_chars(value):
+            return self.wildcard_match_expression.format(
+                field=field, value=self.convert_value_like_pattern(value, state)
+            )
+        return self.case_sensitive_match_expression.format(
+            field=field, value=self.convert_value_str(value, state)
+        )
+
     def convert_condition_field_eq_val_str_case_sensitive(
         self, cond: ConditionFieldEqualsValueExpression, state: ConversionState
     ) -> str:
         """
-        Convert case-sensitive string matches.
+        Convert case-sensitive string matches (cased modifier).
 
-        Case-sensitive startswith, endswith and contains matches use LIKE with the wildcards
-        as part of the quoted pattern. Other case-sensitive values use case_sensitive_match_expression.
+        Values with wildcards anywhere use LIKE(..., true), other values are compared with =.
         """
         value = cond.value
-        if (
-            (value.endswith(SpecialChars.WILDCARD_MULTI) and not value[:-1].contains_special())
-            or (value.startswith(SpecialChars.WILDCARD_MULTI) and not value[1:].contains_special())
-            or (
-                value.startswith(SpecialChars.WILDCARD_MULTI)
-                and value.endswith(SpecialChars.WILDCARD_MULTI)
-                and not value[1:-1].contains_special()
-            )
-        ):
-            return self.case_sensitive_wildcard_match_expression.format(
-                field=self.escape_and_quote_field(cond.field),
-                value=self.convert_value_str(value, state),
-            )
-        return super().convert_condition_field_eq_val_str_case_sensitive(cond, state)
+        expr = (
+            self.case_sensitive_wildcard_match_expression
+            if value.contains_special()
+            else self.case_sensitive_match_expression
+        )
+        return expr.format(
+            field=self.escape_and_quote_field(cond.field),
+            value=self.convert_value_str(value, state),
+        )
+
+    def decide_convert_condition_as_in_expression(
+        self, cond: Union[ConditionOR, ConditionAND], state: ConversionState
+    ) -> bool:
+        """
+        PPL's in operator compares case-sensitively. Lists of strings with letters are therefore
+        only converted to in when all values are cased.
+        """
+        if not super().decide_convert_condition_as_in_expression(cond, state):
+            return False
+        return all(
+            isinstance(arg.value, SigmaCasedString) or not self._has_cased_chars(arg.value)
+            for arg in cond.args
+            if isinstance(arg.value, SigmaString)
+        )
 
     def convert_value_str(self, s: SigmaString, state: ConversionState) -> str:
         """
@@ -356,7 +393,13 @@ class OpenSearchPPLBackend(TextQueryBackend):
         are first escaped for the pattern and the pattern is then escaped for the literal.
         Backslashes directly in front of a wildcard are an exception, see below.
         """
-        is_pattern = s.contains_special()
+        return self._convert_value_str(s, s.contains_special())
+
+    def convert_value_like_pattern(self, s: SigmaString, state: ConversionState) -> str:
+        """Convert a string value without wildcards into a quoted LIKE pattern matching it exactly."""
+        return self._convert_value_str(s, True)
+
+    def _convert_value_str(self, s: SigmaString, is_pattern: bool) -> str:
         result = []
         parts = s.s
         for i, part in enumerate(parts):

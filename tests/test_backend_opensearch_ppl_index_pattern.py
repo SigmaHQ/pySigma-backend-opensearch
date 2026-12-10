@@ -49,7 +49,7 @@ def rule_with_index(index: str) -> SigmaCollection:
 )
 def test_custom_index_valid(os_ppl_backend: OpenSearchPPLBackend, index: str):
     assert os_ppl_backend.convert(rule_with_index(index)) == [
-        f'source={index} | where CommandLine="test"'
+        f'source={index} | where LIKE(CommandLine, "test", false)'
     ]
 
 
@@ -61,13 +61,13 @@ def test_logsource_index_valid(os_ppl_backend: OpenSearchPPLBackend):
             "    service: powershell-classic\n"
         )
     ) == [
-        "source=windows-ps_classic_start-powershell-classic-* | where CommandLine=\"test\""
+        "source=windows-ps_classic_start-powershell-classic-* | where LIKE(CommandLine, \"test\", false)"
     ]
 
 
 def test_logsource_with_dot_valid(os_ppl_backend: OpenSearchPPLBackend):
     assert os_ppl_backend.convert(rule_with_logsource("    product: m365.audit\n")) == [
-        'source=m365.audit-* | where CommandLine="test"'
+        'source=m365.audit-* | where LIKE(CommandLine, "test", false)'
     ]
 
 
@@ -75,7 +75,7 @@ def test_backend_option_custom_logsource_is_not_restricted():
     backend = OpenSearchPPLBackend(custom_logsource="logs-*")
     assert backend.convert(
         rule_with_logsource("    category: process_creation\n    product: windows\n")
-    ) == ['source=logs-* | where CommandLine="test"']
+    ) == ['source=logs-* | where LIKE(CommandLine, "test", false)']
 
 
 # Index patterns from the rule that would change the query are rejected.

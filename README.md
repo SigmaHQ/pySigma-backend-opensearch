@@ -42,7 +42,24 @@ Regular expressions (`|re`) are converted to `regexp_match()`, which requires Op
 Values with wildcards are converted to `LIKE` patterns. OpenSearch misreads a backslash directly in
 front of a `%` or `_` wildcard when it pushes `LIKE` down to a wildcard query, so such backslashes
 are converted to the single-character wildcard `_` (e.g. `C:\Windows\*` becomes
-`LIKE(Image, "C:\\\\Windows_%")`).
+`LIKE(Image, "C:\\\\Windows_%", false)`).
+
+String values match case-insensitively, as Sigma specifies, unless the `cased` modifier is used:
+
+| Sigma | PPL |
+| --- | --- |
+| `Image: 'cmd.exe'` | `LIKE(Image, "cmd.exe", false)` |
+| `Image\|endswith: '\cmd.exe'` | `LIKE(Image, "%\\\\cmd.exe", false)` |
+| `Image\|cased: 'Cmd.exe'` | `Image="Cmd.exe"` |
+| `Image\|cased\|endswith: '\Cmd.exe'` | `LIKE(Image, "%\\\\Cmd.exe", true)` |
+| `Port: '443'` | `Port="443"` |
+
+The third argument of `LIKE` requires OpenSearch 3.4 or later. Values without letters (numbers, IP
+addresses) are compared with `=` and lists of them with `in`, because `LIKE` only accepts string
+fields. A value with letters therefore needs a string field (`keyword` or `text`): a value like
+`'true'` on a `boolean` field fails. Lists of values with letters become `LIKE` alternatives
+instead of `in`, which compares case-sensitively. OpenSearch only folds the case of ASCII letters
+in `LIKE`, so `ärger` does not match `ÄRGER`.
 
 ### Correlation Rules Support
 
@@ -277,7 +294,7 @@ print("PPL Result: \n" + "\n".join(backend.convert(rules)))
 
 PPL Result:
 ```
-source=windows-process_creation-* | where (LIKE(Image, "%\\\\whoami.exe") OR OriginalFileName="whoami.exe") AND LIKE(CommandLine, "%/priv%")
+source=windows-process_creation-* | where (LIKE(Image, "%\\\\whoami.exe", false) OR LIKE(OriginalFileName, "whoami.exe", false)) AND LIKE(CommandLine, "%/priv%", false)
 ```
 
 ## PPL Correlation Rules Example
@@ -320,7 +337,7 @@ print("Correlation PPL Result: \n" + "\n".join(backend.convert(rules)))
 
 Correlation PPL Result:
 ```
-| search source=windows-security-* | where EventID=4625 AND NOT LIKE(SubjectUserName, "%$") | stats count() as event_count by TargetUserName, TargetDomainName | where event_count >= 10
+| search source=windows-security-* | where EventID=4625 AND NOT LIKE(SubjectUserName, "%$", false) | stats count() as event_count by TargetUserName, TargetDomainName | where event_count >= 10
 ```
 
 # Configuration
