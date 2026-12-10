@@ -37,6 +37,13 @@ backend (eg. Monitor Rules).
 The PPL (Piped Processing Language) backend is implemented from scratch to support OpenSearch's native query language. PPL provides:
 * **Correlation support** - Built-in support for Sigma correlation rules
 
+Regular expressions (`|re`) are converted to `regexp_match()`, which requires OpenSearch 3.4 or later.
+
+Values with wildcards are converted to `LIKE` patterns. OpenSearch misreads a backslash directly in
+front of a `%` or `_` wildcard when it pushes `LIKE` down to a wildcard query, so such backslashes
+are converted to the single-character wildcard `_` (e.g. `C:\Windows\*` becomes
+`LIKE(Image, "C:\\\\Windows_%")`).
+
 ### Correlation Rules Support
 
 The PPL backend fully supports Sigma correlation rules, enabling detection of complex multi-event scenarios:
@@ -270,7 +277,7 @@ print("PPL Result: \n" + "\n".join(backend.convert(rules)))
 
 PPL Result:
 ```
-source=windows-process_creation-* | where (LIKE(Image, "%\whoami.exe") OR OriginalFileName="whoami.exe") AND LIKE(CommandLine, "%/priv%")
+source=windows-process_creation-* | where (LIKE(Image, "%\\\\whoami.exe") OR OriginalFileName="whoami.exe") AND LIKE(CommandLine, "%/priv%")
 ```
 
 ## PPL Correlation Rules Example
