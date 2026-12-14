@@ -11,6 +11,7 @@ Supports:
 """
 from typing import ClassVar, Optional, Pattern, Dict, Union, Any, List
 import re
+from datetime import datetime, timezone
 from enum import Enum
 
 from sigma.conversion.base import TextQueryBackend
@@ -30,6 +31,7 @@ from sigma.conditions import (
     ConditionOR,
     ConditionNOT,
     ConditionFieldEqualsValueExpression,
+    ConditionValueExpression,
 )
 
 
@@ -74,7 +76,6 @@ class OpenSearchPPLBackend(TextQueryBackend):
     name: ClassVar[str] = "OpenSearch PPL Backend"
     formats: ClassVar[Dict[str, str]] = {
         "default": "Plain PPL queries",
-        "kibana": "Kibana dashboard format (future)",
     }
     requires_pipeline: ClassVar[bool] = False
 
@@ -108,6 +109,69 @@ class OpenSearchPPLBackend(TextQueryBackend):
     field_quote: ClassVar[str] = "`"  # Backticks for fields with special chars
     field_quote_pattern: ClassVar[Pattern] = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
     field_quote_pattern_negation: ClassVar[bool] = True  # Quote if pattern does NOT match
+    # Keywords of the PPL lexer (OpenSearchPPLLexer.g4 of OpenSearch 3.4), compared in lower case.
+    # Some of them (e.g. "and", "by", "end", "int", "start", "true") are not accepted as field
+    # names or are read as literals, so field names that are keywords are always quoted.
+    ppl_keywords: ClassVar[frozenset] = frozenset({
+        "a", "abs", "acos", "ad", "add", "adddate", "addtime", "aggregation", "aligntime",
+        "allnum", "allow_leading_wildcard", "analyze_wildcard", "analyzer", "and", "anomaly_rate",
+        "anomaly_score_threshold", "anti", "append", "appendcol", "appendpipe", "array",
+        "array_length", "as", "asc", "ascii", "asin", "atan", "atan2", "auto", "avg", "between",
+        "bin", "bins", "boolean", "boost", "brain", "bucket_nullable", "buffer_limit", "by", "c",
+        "case", "cast", "category_field", "cbrt", "ceil", "ceiling", "centroids", "chart",
+        "cidrmatch", "coalesce", "concat", "concat_ws", "consecutive", "conv", "convert_tz",
+        "cos", "cosh", "cost", "cot", "count", "countfield", "crc32", "cross", "cume_dist",
+        "curdate", "current", "current_date", "current_time", "current_timestamp", "curtime",
+        "cutoff_frequency", "d", "datasources", "date", "date_add", "date_format", "date_sub",
+        "datediff", "datetime", "day", "day_hour", "day_microsecond", "day_minute",
+        "day_of_month", "day_of_week", "day_of_year", "day_second", "dayname", "dayofmonth",
+        "dayofweek", "dayofyear", "dc", "dedup", "dedup_splitvalues", "default_field",
+        "default_operator", "degrees", "delim", "dense_rank", "desc", "describe", "distance_type",
+        "distinct_count", "distinct_count_approx", "divide", "double", "e", "earliest", "else",
+        "enable_position_increments", "end", "escape", "estdc", "estdc_error", "eval",
+        "eventstats", "exists", "exp", "expand", "explain", "expm1", "extended", "extract",
+        "false", "field", "fields", "fillnull", "filter", "first", "flags", "flatten", "float",
+        "floor", "forall", "frequency_threshold_percentage", "from", "from_days", "from_unixtime",
+        "full", "fuzziness", "fuzzy_max_expansions", "fuzzy_prefix_length", "fuzzy_rewrite",
+        "fuzzy_transpositions", "geoip", "get_format", "global", "grok", "head", "hour",
+        "hour_microsecond", "hour_minute", "hour_of_day", "hour_second", "if", "ifnull", "ilike",
+        "in", "index", "inner", "input", "int", "integer", "interval", "ip", "isblank", "isempty",
+        "isnotnull", "isnull", "ispresent", "iterations", "join", "json", "json_append",
+        "json_array", "json_array_length", "json_delete", "json_extend", "json_extract",
+        "json_keys", "json_object", "json_set", "json_valid", "keepempty", "kmeans", "label",
+        "last", "last_day", "latest", "left", "length", "lenient", "like", "limit", "list", "ln",
+        "localtime", "localtimestamp", "locate", "log", "long", "lookup", "low_freq_operator",
+        "lower", "ltrim", "makedate", "maketime", "match", "match_bool_prefix", "match_phrase",
+        "match_phrase_prefix", "max", "max_determinized_states", "max_expansions", "max_match",
+        "max_sample_count", "md5", "mean", "median", "method", "microsecond", "millisecond",
+        "min", "minimum_should_match", "minspan", "minute", "minute_microsecond", "minute_of_day",
+        "minute_of_hour", "minute_second", "ml", "mod", "mode", "modulus", "month",
+        "month_of_year", "monthname", "multi_match", "multiply", "multisearch", "mvappend",
+        "mvdedup", "mvindex", "mvjoin", "new_field", "not", "now", "nth", "ntile", "nullif",
+        "nullstr", "num", "number_of_trees", "offset_field", "on", "operator", "or", "otherstr",
+        "outer", "output", "output_after", "over", "override", "overwrite", "parse", "partitions",
+        "path", "pattern", "patterns", "per_day", "per_hour", "per_minute", "per_second", "perc",
+        "percent_rank", "percentile", "percentile_approx", "period_add", "period_diff",
+        "phrase_slop", "pi", "position", "pow", "power", "prefix_length", "punct", "quarter",
+        "query_string", "quote_analyzer", "quote_field_suffix", "radians", "rand", "range",
+        "rank", "rare", "rate", "reduce", "regex", "regexp", "regexp_replace", "rename",
+        "replace", "reset_after", "reset_before", "reverse", "rewrite", "rex", "right", "rint",
+        "round", "row_number", "rtrim", "sample_size", "search", "sec_to_time", "second",
+        "second_microsecond", "second_of_minute", "sed", "semi", "sha1", "sha2", "shingle_size",
+        "show", "show_numbered_token", "showcount", "sign", "signum", "simple", "simple_pattern",
+        "simple_query_string", "sin", "sinh", "slop", "sma", "sort", "source", "span",
+        "sparkline", "spath", "sqrt", "standard", "start", "stats", "stddev_pop", "stddev_samp",
+        "stdev", "stdevp", "str", "str_to_date", "strcmp", "streamstats", "strftime", "string",
+        "subdate", "substr", "substring", "subtime", "subtract", "sum", "sumsq", "sysdate",
+        "table", "take", "tan", "tie_breaker", "time", "time_decay", "time_field", "time_format",
+        "time_to_sec", "time_zone", "timechart", "timediff", "timefield", "timestamp",
+        "timestampadd", "timestampdiff", "to_days", "to_seconds", "top", "tostring",
+        "training_data_size", "transform", "trendline", "trim", "true", "truncate", "type",
+        "typeof", "unix_timestamp", "upper", "usenull", "useother", "using", "utc_date",
+        "utc_time", "utc_timestamp", "value", "values", "var_pop", "var_samp",
+        "variable_count_threshold", "week", "week_of_year", "weekday", "where", "window", "with",
+        "wma", "xor", "year", "year_month", "yearweek", "zero_terms_query",
+    })
     
     # String quoting and escaping  
     str_quote: ClassVar[str] = '"'  # Double quotes for string values
@@ -185,9 +249,13 @@ class OpenSearchPPLBackend(TextQueryBackend):
     list_separator: ClassVar[str] = ", "
     
     # Value expressions (for unbound values - used in keywords)
-    # Note: Don't add quotes here - pySigma adds them automatically via str_quote
-    unbound_value_str_expression: ClassVar[str] = '{value}'
-    unbound_value_num_expression: ClassVar[str] = '{value}'
+    # A bare string literal is not a boolean expression in a PPL where command. Keywords are
+    # searched in all fields with the query_string relevance function instead, like in the
+    # Lucene backend: strings are matched as *value*, see convert_condition_val_str.
+    unbound_value_str_expression: ClassVar[str] = "query_string(['*'], '*{value}*')"
+    unbound_value_num_expression: ClassVar[str] = "query_string(['*'], '{value}')"
+    # Characters with a special meaning in the query_string syntax
+    query_string_escaped_chars: ClassVar[str] = '+-=&|!(){}[]<>^"~*?:\\/ \t\n\r\u3000'
     
     # Query expression template - just the condition, we add source in finish_query
     query_expression: ClassVar[str] = "{query}"
@@ -302,6 +370,8 @@ class OpenSearchPPLBackend(TextQueryBackend):
                 f"The OpenSearch PPL backend does not support the field name '{field_name}' "
                 "because it contains a backtick or a backslash."
             )
+        if field_name.lower() in self.ppl_keywords:
+            return self.field_quote + field_name + self.field_quote
         return super().escape_and_quote_field(field_name)
 
     def convert_condition_field_eq_val_cidr(
@@ -344,6 +414,25 @@ class OpenSearchPPLBackend(TextQueryBackend):
                 value=self.convert_value_str(value, state),
             )
         return super().convert_condition_field_eq_val_str_case_sensitive(cond, state)
+
+    ### Keyword conversion ###
+
+    def convert_condition_val_str(self, cond: ConditionValueExpression, state: ConversionState) -> str:
+        """
+        Convert a keyword into a query_string search in all fields.
+
+        The value is escaped for the query_string syntax (Sigma wildcards become * and ?) and
+        then for a single-quoted PPL string literal, where backslashes and quotes are doubled.
+        """
+        value = cond.value.convert(
+            escape_char="\\",
+            wildcard_multi="*",
+            wildcard_single="?",
+            add_escaped=self.query_string_escaped_chars,
+            filter_chars="",
+        )
+        value = value.replace("\\", "\\\\").replace("'", "''")
+        return self.unbound_value_str_expression.format(value=value)
 
     ### Regular expression conversion ###
 
@@ -615,11 +704,26 @@ class OpenSearchPPLBackend(TextQueryBackend):
             # Remove the dash/plus and keep the time unit as-is
             return time_str
         
-        # Handle absolute timestamps - wrap in quotes
-        # PPL doesn't accept ISO8601 format with 'T', so convert to space
-        # Convert "2024-01-01T00:00:00" to "2024-01-01 00:00:00"
-        time_str = time_str.replace('T', ' ')
-        return f"'{time_str}'"
+        # Absolute timestamps are converted to the documented format yyyy-MM-dd HH:mm:ss.
+        # PPL rejects the ISO 8601 separator T and time zones, so times with a time zone are
+        # converted to UTC.
+        return f"'{self._format_absolute_time(time_str)}'"
+
+    @staticmethod
+    def _format_absolute_time(time_str: str) -> str:
+        """Convert an absolute time to yyyy-MM-dd HH:mm:ss[.fraction] in UTC."""
+        try:
+            timestamp = datetime.fromisoformat(time_str)
+        except ValueError:
+            raise SigmaFeatureNotSupportedByBackendError(
+                f"The OpenSearch PPL backend does not support the time value '{time_str}'."
+            )
+        if timestamp.tzinfo is not None:
+            timestamp = timestamp.astimezone(timezone.utc).replace(tzinfo=None)
+        formatted = timestamp.strftime("%Y-%m-%d %H:%M:%S")
+        if timestamp.microsecond:
+            formatted += f".{timestamp.microsecond:06d}".rstrip("0")
+        return formatted
     
     ### Correlation rule conversion methods ###
     
@@ -694,6 +798,12 @@ class OpenSearchPPLBackend(TextQueryBackend):
                 f"correlation type '{correlation_type}'."
             )
         
+        if getattr(self, f"{correlation_type}_aggregation_expression", None) is None:
+            raise SigmaFeatureNotSupportedByBackendError(
+                f"The OpenSearch PPL backend does not support {correlation_type} correlations.",
+                source=rule.source,
+            )
+
         # Generate the three phases
         search = self.convert_correlation_search(rule)
         aggregate = self.convert_correlation_aggregation_from_template(
