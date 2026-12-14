@@ -46,6 +46,8 @@ The PPL backend fully supports Sigma correlation rules, enabling detection of co
 * **value_count** - Count distinct values of a field (e.g., password spraying)
 * **temporal** - Multiple different events within a time window (e.g., multi-stage attacks)
 
+Temporal correlations mark the events of each referenced rule with `eval sigma_rule = '<rule name>'` and count the distinct rules per time window. **temporal_ordered** correlations are not supported, because this count cannot check the order of the events.
+
 value_sum, value_avg, value_percentile and value_median correlations are not supported and are rejected with an error.
 
 # Howto
