@@ -349,6 +349,7 @@ custom:
   opensearch_ppl_index: "custom-logs-*"        # Override default index pattern
   opensearch_ppl_min_time: "-30d"              # Set query time window start
   opensearch_ppl_max_time: "now"               # Set query time window end
+  opensearch_ppl_time_field: "event.created"   # Time field of correlation windows (correlation rules, default @timestamp)
 ```
 
 Time values are `now`, relative times like `-7d` or `-1d@d`, or absolute times in ISO 8601 format (`2024-01-01`, `2024-01-01T08:00:00`, `2024-01-01T08:00:00+01:00`). Absolute times are written in the PPL format `yyyy-MM-dd HH:mm:ss`; times with a time zone are converted to UTC.
