@@ -2,6 +2,7 @@ from typing import ClassVar, Dict, List, Optional
 from sigma.conversion.state import ConversionState
 from sigma.rule import SigmaRule
 from sigma.backends.elasticsearch import LuceneBackend
+from sigma.exceptions import SigmaFeatureNotSupportedByBackendError
 import sigma
 
 
@@ -16,15 +17,22 @@ class OpensearchLuceneBackend(LuceneBackend):
     }
     # Does the backend requires that a processing pipeline is provided?
     requires_pipeline: ClassVar[bool] = True
+    # Date math units of the monitor interval units, used for the time range of monitor rules
+    monitor_interval_date_math_units: ClassVar[Dict[str, str]] = {
+        "MINUTES": "m",
+        "HOURS": "h",
+        "DAYS": "d",
+    }
 
     def __init__(self, processing_pipeline: Optional["sigma.processing.pipeline.ProcessingPipeline"] = None,
                  collect_errors: bool = False, index_names: List = ["beats-*"], monitor_interval: int = 5,
-                 monitor_interval_unit: str = "MINUTES", **kwargs):
+                 monitor_interval_unit: str = "MINUTES", monitor_time_field: str = "@timestamp", **kwargs):
 
         super().__init__(processing_pipeline, collect_errors, **kwargs)
         self.index_names = index_names or ["beats-*"]
         self.monitor_interval = monitor_interval or 5
         self.monitor_interval_unit = monitor_interval_unit or "MINUTES"
+        self.monitor_time_field = monitor_time_field or "@timestamp"
 
     def finalize_query_monitor_rule(self, rule: SigmaRule, query: str, index: int, state: ConversionState) -> dict:
         severity_mapping = {
@@ -33,6 +41,24 @@ class OpensearchLuceneBackend(LuceneBackend):
             3: 3,
             2: 4,
             1: 5
+        }
+        # Each run only searches the events of the last monitor interval. Without this range, every
+        # run would trigger again on the same old events.
+        try:
+            interval_unit = self.monitor_interval_date_math_units[self.monitor_interval_unit]
+        except KeyError:
+            raise SigmaFeatureNotSupportedByBackendError(
+                f"The monitor interval unit '{self.monitor_interval_unit}' is not supported, "
+                f"use one of {', '.join(self.monitor_interval_date_math_units)}."
+            )
+        time_range = {
+            "range": {
+                self.monitor_time_field: {
+                    "gte": f"{{{{period_end}}}}||-{self.monitor_interval}{interval_unit}",
+                    "lte": "{{period_end}}",
+                    "format": "epoch_millis",
+                }
+            }
         }
         monitor_rule = {
             "type": "monitor",
@@ -60,7 +86,8 @@ class OpensearchLuceneBackend(LuceneBackend):
                                                 "analyze_wildcard": True
                                             }
                                         }
-                                    ]
+                                    ],
+                                    "filter": [time_range]
                                 }
                             }
                         }

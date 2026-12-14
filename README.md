@@ -17,6 +17,7 @@ The Lucene backend supports the following output formats:
 * default: plain Opensearch queries in Lucene Syntax 
   * **Hint:** In Dashboard you have to switch from DQL to Lucene
 * monitor_rule: JSON Structure to import Opensearch Alerting Rules
+  * Each run searches only the events of the last monitor interval (`monitor_interval`, `monitor_interval_unit` MINUTES, HOURS or DAYS) by a range filter on `monitor_time_field` (default `@timestamp`).
 
 This backend is currently maintained by:
 
@@ -48,6 +49,8 @@ The PPL backend fully supports Sigma correlation rules, enabling detection of co
 Temporal correlations mark the events of each referenced rule with `eval sigma_rule = '<rule name>'` and count the distinct rules per time window. **temporal_ordered** correlations are not supported, because this count cannot check the order of the events.
 
 Field aliases of a correlation rule are set in each subsearch with `eval <alias> = <field>`, so `group-by` and `value_count` fields can use the alias names.
+
+value_sum, value_avg, value_percentile and value_median correlations are not supported and are rejected with an error.
 
 # Howto
 
@@ -194,6 +197,17 @@ Monitor Rule Result:
                     "analyze_wildcard": true
                   }
                 }
+              ],
+              "filter": [
+                {
+                  "range": {
+                    "@timestamp": {
+                      "gte": "{{period_end}}||-10m",
+                      "lte": "{{period_end}}",
+                      "format": "epoch_millis"
+                    }
+                  }
+                }
               ]
             }
           }
@@ -337,6 +351,8 @@ custom:
   opensearch_ppl_max_time: "now"               # Set query time window end
   opensearch_ppl_time_field: "event.created"   # Time field of correlation windows (correlation rules, default @timestamp)
 ```
+
+Time values are `now`, relative times like `-7d` or `-1d@d`, or absolute times in ISO 8601 format (`2024-01-01`, `2024-01-01T08:00:00`, `2024-01-01T08:00:00+01:00`). Absolute times are written in the PPL format `yyyy-MM-dd HH:mm:ss`; times with a time zone are converted to UTC.
 
 ### Example with Custom Attributes
 
