@@ -20,10 +20,19 @@ from sigma.correlations import (
     SigmaCorrelationTypeLiteral,
     SigmaCorrelationType,
 )
-from sigma.exceptions import SigmaConversionError, SigmaFeatureNotSupportedByBackendError
+from sigma.exceptions import (
+    SigmaConversionError,
+    SigmaFeatureNotSupportedByBackendError,
+    SigmaPlaceholderError,
+)
 from sigma.processing.pipeline import ProcessingPipeline
 from sigma.rule import SigmaRule
-from sigma.types import SigmaCompareExpression, SigmaRegularExpression, SpecialChars
+from sigma.types import (
+    SigmaCompareExpression,
+    SigmaRegularExpression,
+    SigmaString,
+    SpecialChars,
+)
 from sigma.conditions import (
     ConditionItem,
     ConditionAND,
@@ -114,10 +123,11 @@ class OpenSearchPPLBackend(TextQueryBackend):
     escape_char: ClassVar[str] = '\\'
     wildcard_multi: ClassVar[str] = "%"  # PPL uses % for multi-character wildcard
     wildcard_single: ClassVar[str] = "_"  # PPL uses _ for single-character wildcard
-    # Note: PPL LIKE patterns don't support backslash escape sequences
-    # We need to remove backslashes from LIKE patterns in post-processing
-    add_escaped: ClassVar[str] = ""  # Empty to avoid escaping backslashes
-    filter_chars: ClassVar[str] = "\\"  # Remove backslashes from patterns
+    # String values are escaped in convert_value_str: in a string literal, backslashes and
+    # double quotes are escaped with a backslash. LIKE patterns additionally escape
+    # backslashes, % and _ with a backslash, the default LIKE escape character of PPL.
+    str_literal_escaped: ClassVar[str] = '\\"'
+    like_pattern_escaped: ClassVar[str] = "\\%_"
     
     # String matching operators with PPL's LIKE() function
     # PPL uses: LIKE(field, "pattern") with % for wildcards  
@@ -147,14 +157,11 @@ class OpenSearchPPLBackend(TextQueryBackend):
     cidr_expression: ClassVar[str] = 'cidrmatch({field}, "{value}")'
     
     # Regular expressions in PPL
-    # PPL supports: field match 'regex' or match(field, 'regex')
-    # Note: Backslashes in regex are NOT escaped because they're already within single quotes
-    # Only single quotes need escaping by doubling them
-    re_expression: ClassVar[str] = "match({field}, '{regex}')"
-    re_escape_char: ClassVar[str] = "'"
-    re_escape: ClassVar[tuple] = ("'",)
-    # An odd number of backslashes in front of a doubled quote
-    re_escaped_quote: ClassVar[Pattern] = re.compile(r"(?<!\\)((?:\\\\)*)\\(?='')")
+    # regexp_match(field, 'regex') matches if the Java regular expression matches any substring
+    # (OpenSearch 3.4 and later). match() is a full-text search and not usable for regular
+    # expressions. The regular expression is placed into a single-quoted string literal, see
+    # convert_value_re for escaping.
+    re_expression: ClassVar[str] = "regexp_match({field}, '{regex}')"
     
     # Comparison operators for numeric values
     compare_op_expression: ClassVar[str] = "{field}{operator}{value}"
@@ -339,25 +346,67 @@ class OpenSearchPPLBackend(TextQueryBackend):
             )
         return super().convert_condition_field_eq_val_str_case_sensitive(cond, state)
 
+    def convert_value_str(self, s: SigmaString, state: ConversionState) -> str:
+        """
+        Convert a string value into a quoted PPL string literal.
+
+        PPL string literals treat a backslash as escape character for backslashes and quotes,
+        so these are escaped. Values with wildcards are used as LIKE patterns, where backslash
+        is the escape character for % and _. Therefore backslashes, % and _ from the value
+        are first escaped for the pattern and the pattern is then escaped for the literal.
+        Backslashes directly in front of a wildcard are an exception, see below.
+        """
+        is_pattern = s.contains_special()
+        result = []
+        parts = s.s
+        for i, part in enumerate(parts):
+            if isinstance(part, str):
+                if is_pattern:
+                    # OpenSearch's LIKE pushdown to a wildcard query misreads an escaped backslash
+                    # that directly precedes a % or _ wildcard as escaping that wildcard, so such
+                    # patterns never match. Backslashes in front of a wildcard therefore become
+                    # the single-character wildcard, unless nothing else is left of the text, as
+                    # the pattern would then match nearly everything.
+                    suffix = ""
+                    stripped = part.rstrip("\\")
+                    if stripped and i + 1 < len(parts) and isinstance(parts[i + 1], SpecialChars):
+                        suffix = self.wildcard_single * (len(part) - len(stripped))
+                        part = stripped
+                    part = (
+                        "".join(
+                            self.escape_char + c if c in self.like_pattern_escaped else c
+                            for c in part
+                        )
+                        + suffix
+                    )
+                result.append(
+                    "".join(
+                        self.escape_char + c if c in self.str_literal_escaped else c for c in part
+                    )
+                )
+            elif part == SpecialChars.WILDCARD_MULTI:
+                result.append(self.wildcard_multi)
+            elif part == SpecialChars.WILDCARD_SINGLE:
+                result.append(self.wildcard_single)
+            else:
+                raise SigmaPlaceholderError(
+                    f"Attempt to convert unhandled placeholder '{part.name}' into query."
+                )
+        return self.quote_string("".join(result))
+
     ### Regular expression conversion ###
 
     def convert_value_re(self, r: SigmaRegularExpression, state: ConversionState) -> str:
         """
         Convert a regular expression for use in a single-quoted PPL string literal.
 
-        Quotes are doubled by the base class. A backslash in front of a quote would pair with
-        the first quote of the doubled pair, so the second one would end the literal. An
-        escaped quote means the same as a quote in a regular expression, therefore the surplus
-        backslash is dropped.
+        In the literal, a backslash escapes backslashes and quotes, therefore every backslash
+        of the regular expression is doubled first. Quotes are then doubled.
         """
-        regex = super().convert_value_re(r, state)
-        regex = self.re_escaped_quote.sub(r"\1", regex)
-        if (len(regex) - len(regex.rstrip("\\"))) % 2:
-            raise SigmaFeatureNotSupportedByBackendError(
-                "The OpenSearch PPL backend does not support regular expressions that end "
-                "with an unpaired backslash."
-            )
-        return regex
+        return (
+            r.escape((), "\\", True, self.re_flag_prefix)
+            .replace("'", "''")
+        )
 
     ### Regular rule conversion methods ###
     

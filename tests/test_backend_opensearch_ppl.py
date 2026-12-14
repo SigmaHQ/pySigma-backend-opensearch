@@ -88,7 +88,7 @@ def test_automated_lateral_movement_psexec(os_ppl_backend: OpenSearchPPLBackend)
                     User|contains: 'SYSTEM'
                 condition: selection and not filter
         """)
-    ) == ['source=windows-process_creation-* | where LIKE(Image, "%PsExec.exe") AND LIKE(CommandLine, "%%") AND NOT LIKE(User, "%SYSTEM%")']
+    ) == [r'source=windows-process_creation-* | where LIKE(Image, "%\\\\PsExec.exe") AND LIKE(CommandLine, "%\\\\\\\\%") AND NOT LIKE(User, "%SYSTEM%")']
 
 
 def test_automated_linux_suspicious_bash_commands(os_ppl_backend: OpenSearchPPLBackend):
@@ -132,7 +132,7 @@ def test_automated_logical_and_condition(os_ppl_backend: OpenSearchPPLBackend):
                     CommandLine|contains: '/c'
                 condition: selection
         """)
-    ) == ['source=windows-process_creation-* | where EventID=1 AND LIKE(Image, "%cmd.exe") AND LIKE(CommandLine, "%/c%")']
+    ) == [r'source=windows-process_creation-* | where EventID=1 AND LIKE(Image, "%\\\\cmd.exe") AND LIKE(CommandLine, "%/c%")']
 
 
 def test_automated_logical_complex_nested(os_ppl_backend: OpenSearchPPLBackend):
@@ -158,7 +158,7 @@ def test_automated_logical_complex_nested(os_ppl_backend: OpenSearchPPLBackend):
                     User|endswith: '\Administrator'
                 condition: (selection_image and selection_cmdline) and not filter_user
         """)
-    ) == ['source=windows-process_creation-* | where (LIKE(Image, "%powershell.exe") OR LIKE(Image, "%cmd.exe")) AND (LIKE(CommandLine, "%-enc%") OR LIKE(CommandLine, "%bypass%")) AND NOT LIKE(User, "%Administrator")']
+    ) == [r'source=windows-process_creation-* | where (LIKE(Image, "%\\\\powershell.exe") OR LIKE(Image, "%\\\\cmd.exe")) AND (LIKE(CommandLine, "%-enc%") OR LIKE(CommandLine, "%bypass%")) AND NOT LIKE(User, "%\\\\Administrator")']
 
 
 def test_automated_logical_multiple_selections(os_ppl_backend: OpenSearchPPLBackend):
@@ -185,7 +185,7 @@ def test_automated_logical_multiple_selections(os_ppl_backend: OpenSearchPPLBack
                     ParentImage|endswith: '\services.exe'
                 condition: (selection_suspicious_process and selection_suspicious_args) and not filter_legitimate
         """)
-    ) == ['source=windows-process_creation-* | where (LIKE(Image, "%net.exe") OR LIKE(Image, "%net1.exe")) AND (LIKE(CommandLine, "%user%") OR LIKE(CommandLine, "%group%") OR LIKE(CommandLine, "%localgroup%")) AND NOT LIKE(ParentImage, "%services.exe")']
+    ) == [r'source=windows-process_creation-* | where (LIKE(Image, "%\\\\net.exe") OR LIKE(Image, "%\\\\net1.exe")) AND (LIKE(CommandLine, "%user%") OR LIKE(CommandLine, "%group%") OR LIKE(CommandLine, "%localgroup%")) AND NOT LIKE(ParentImage, "%\\\\services.exe")']
 
 
 def test_automated_logical_not_condition(os_ppl_backend: OpenSearchPPLBackend):
@@ -228,7 +228,7 @@ def test_automated_logical_or_condition(os_ppl_backend: OpenSearchPPLBackend):
                     Image|endswith: '\wscript.exe'
                 condition: selection_cmd or selection_powershell or selection_wscript
         """)
-    ) == ['source=windows-process_creation-* | where LIKE(Image, "%cmd.exe") OR LIKE(Image, "%powershell.exe") OR LIKE(Image, "%wscript.exe")']
+    ) == [r'source=windows-process_creation-* | where LIKE(Image, "%\\\\cmd.exe") OR LIKE(Image, "%\\\\powershell.exe") OR LIKE(Image, "%\\\\wscript.exe")']
 
 
 def test_automated_mimikatz_execution(os_ppl_backend: OpenSearchPPLBackend):
@@ -252,7 +252,7 @@ def test_automated_mimikatz_execution(os_ppl_backend: OpenSearchPPLBackend):
                     OriginalFileName: 'mimikatz.exe'
                 condition: selection_cli or selection_image
         """)
-    ) == ['source=windows-process_creation-* | where LIKE(CommandLine, "%sekurlsa%") OR LIKE(CommandLine, "%logonpasswords%") OR LIKE(CommandLine, "%lsadump%") OR LIKE(Image, "%mimikatz.exe") AND OriginalFileName="mimikatz.exe"']
+    ) == [r'source=windows-process_creation-* | where LIKE(CommandLine, "%sekurlsa%") OR LIKE(CommandLine, "%logonpasswords%") OR LIKE(CommandLine, "%lsadump%") OR LIKE(Image, "%\\\\mimikatz.exe") AND OriginalFileName="mimikatz.exe"']
 
 
 def test_automated_modifier_base64(os_ppl_backend: OpenSearchPPLBackend):
@@ -495,7 +495,7 @@ def test_automated_modifier_startswith(os_ppl_backend: OpenSearchPPLBackend):
                     TargetFilename|startswith: 'C:\Temp\'
                 condition: selection
         """)
-    ) == ['source=windows-file_event-* | where LIKE(TargetFilename, "C:Temp%")']
+    ) == [r'source=windows-file_event-* | where LIKE(TargetFilename, "C:\\\\Temp_%")']
 
 
 
@@ -649,7 +649,7 @@ def test_automated_regex_base64_command(os_ppl_backend: OpenSearchPPLBackend):
                     CommandLine|re: '(?i).*-e(nc(odedcommand)?|c)\s+[A-Za-z0-9+/]{50,}={0,2}.*'
                 condition: selection
         """)
-    ) == ["source=windows-process_creation-* | where match(CommandLine, '(?i).*-e(nc(odedcommand)?|c)\\s+[A-Za-z0-9+/]{50,}={0,2}.*')"]
+    ) == [r"source=windows-process_creation-* | where regexp_match(CommandLine, '(?i).*-e(nc(odedcommand)?|c)\\s+[A-Za-z0-9+/]{50,}={0,2}.*')"]
 
 
 def test_automated_regex_pattern_match(os_ppl_backend: OpenSearchPPLBackend):
@@ -667,7 +667,7 @@ def test_automated_regex_pattern_match(os_ppl_backend: OpenSearchPPLBackend):
                     CommandLine|re: '.*powershell.*-[eE]nc.*'
                 condition: selection
         """)
-    ) == ["source=windows-process_creation-* | where match(CommandLine, '.*powershell.*-[eE]nc.*')"]
+    ) == ["source=windows-process_creation-* | where regexp_match(CommandLine, '.*powershell.*-[eE]nc.*')"]
 
 
 def test_automated_registry_key_modification(os_ppl_backend: OpenSearchPPLBackend):
@@ -688,7 +688,7 @@ def test_automated_registry_key_modification(os_ppl_backend: OpenSearchPPLBacken
                         - 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run'
                 condition: selection
         """)
-    ) == ['source=windows-registry_event-* | where EventID=13 AND (LIKE(TargetObject, "HKLMSoftwareMicrosoftWindowsCurrentVersionRun%") OR LIKE(TargetObject, "HKCUSoftwareMicrosoftWindowsCurrentVersionRun%"))']
+    ) == [r'source=windows-registry_event-* | where EventID=13 AND (LIKE(TargetObject, "HKLM\\\\Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Run%") OR LIKE(TargetObject, "HKCU\\\\Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Run%"))']
 
 
 def test_automated_scheduled_task_creation(os_ppl_backend: OpenSearchPPLBackend):
@@ -709,7 +709,7 @@ def test_automated_scheduled_task_creation(os_ppl_backend: OpenSearchPPLBackend)
                         - '/tn'
                 condition: selection
         """)
-    ) == ['source=windows-process_creation-* | where LIKE(Image, "%schtasks.exe") AND LIKE(CommandLine, "%/create%") AND LIKE(CommandLine, "%/tn%")']
+    ) == [r'source=windows-process_creation-* | where LIKE(Image, "%\\\\schtasks.exe") AND LIKE(CommandLine, "%/create%") AND LIKE(CommandLine, "%/tn%")']
 
 
 def test_automated_special_chars_in_path(os_ppl_backend: OpenSearchPPLBackend):
@@ -730,7 +730,7 @@ def test_automated_special_chars_in_path(os_ppl_backend: OpenSearchPPLBackend):
                         - '\ProgramData\'
                 condition: selection
         """)
-    ) == ['source=windows-file_event-* | where LIKE(TargetFilename, "%UsersPublic%") OR LIKE(TargetFilename, "%AppDataRoaming%") OR LIKE(TargetFilename, "%ProgramData%")']
+    ) == [r'source=windows-file_event-* | where LIKE(TargetFilename, "%\\\\Users\\\\Public_%") OR LIKE(TargetFilename, "%\\\\AppData\\\\Roaming_%") OR LIKE(TargetFilename, "%\\\\ProgramData_%")']
 
 
 def test_automated_suspicious_dns_query(os_ppl_backend: OpenSearchPPLBackend):
@@ -776,7 +776,7 @@ def test_automated_suspicious_service_install(os_ppl_backend: OpenSearchPPLBacke
                     CommandLine|contains: 'binpath'
                 condition: selection_image and selection_command and selection_binpath
         """)
-    ) == ['source=windows-process_creation-* | where LIKE(Image, "%sc.exe") AND (LIKE(CommandLine, "%create%") OR LIKE(CommandLine, "%config%")) AND LIKE(CommandLine, "%binpath%")']
+    ) == [r'source=windows-process_creation-* | where LIKE(Image, "%\\\\sc.exe") AND (LIKE(CommandLine, "%create%") OR LIKE(CommandLine, "%config%")) AND LIKE(CommandLine, "%binpath%")']
 
 
 def test_automated_suspicious_wmi_execution(os_ppl_backend: OpenSearchPPLBackend):
@@ -799,7 +799,7 @@ def test_automated_suspicious_wmi_execution(os_ppl_backend: OpenSearchPPLBackend
                         - '\cscript.exe'
                 condition: selection
         """)
-    ) == ['source=windows-process_creation-* | where LIKE(ParentImage, "%wmiprvse.exe") AND (LIKE(Image, "%powershell.exe") OR LIKE(Image, "%cmd.exe") OR LIKE(Image, "%wscript.exe") OR LIKE(Image, "%cscript.exe"))']
+    ) == [r'source=windows-process_creation-* | where LIKE(ParentImage, "%\\\\wmiprvse.exe") AND (LIKE(Image, "%\\\\powershell.exe") OR LIKE(Image, "%\\\\cmd.exe") OR LIKE(Image, "%\\\\wscript.exe") OR LIKE(Image, "%\\\\cscript.exe"))']
 
 
 def test_automated_wildcard_pattern_match(os_ppl_backend: OpenSearchPPLBackend):
@@ -841,7 +841,7 @@ def test_automated_windows_file_creation_sensitive(os_ppl_backend: OpenSearchPPL
                         - 'C:\Windows\SysWOW64\'
                 condition: selection
         """)
-    ) == ['source=windows-file_event-* | where EventID=11 AND (LIKE(TargetFilename, "C:WindowsSystem32%") OR LIKE(TargetFilename, "C:WindowsSysWOW64%"))']
+    ) == [r'source=windows-file_event-* | where EventID=11 AND (LIKE(TargetFilename, "C:\\\\Windows\\\\System32_%") OR LIKE(TargetFilename, "C:\\\\Windows\\\\SysWOW64_%"))']
 
 
 def test_automated_windows_network_connection_suspicious(os_ppl_backend: OpenSearchPPLBackend):
@@ -883,7 +883,7 @@ def test_automated_windows_process_creation_basic(os_ppl_backend: OpenSearchPPLB
                     Image: 'C:\Windows\System32\calc.exe'
                 condition: selection
         """)
-    ) == ['source=windows-process_creation-* | where EventID=1 AND Image="C:WindowsSystem32calc.exe"']
+    ) == [r'source=windows-process_creation-* | where EventID=1 AND Image="C:\\Windows\\System32\\calc.exe"']
 
 
 def test_automated_windows_suspicious_powershell(os_ppl_backend: OpenSearchPPLBackend):
@@ -905,7 +905,7 @@ def test_automated_windows_suspicious_powershell(os_ppl_backend: OpenSearchPPLBa
                         - '-NoProfile'
                 condition: selection
         """)
-    ) == ['source=windows-process_creation-* | where LIKE(Image, "%powershell.exe") AND (LIKE(CommandLine, "%-EncodedCommand%") OR LIKE(CommandLine, "%-enc%") OR LIKE(CommandLine, "%-NoProfile%"))']
+    ) == [r'source=windows-process_creation-* | where LIKE(Image, "%\\\\powershell.exe") AND (LIKE(CommandLine, "%-EncodedCommand%") OR LIKE(CommandLine, "%-enc%") OR LIKE(CommandLine, "%-NoProfile%"))']
 
 # ============================================================================
 # CORRELATION RULES TESTS
@@ -1068,7 +1068,7 @@ falsepositives:
   - Cloud storage services
 
 """)
-    ) == ['| multisearch [search source=windows-security-* | where EventID=4663 AND (LIKE(ObjectName, "%Users%") OR LIKE(ObjectName, "%Documents%") OR LIKE(ObjectName, "%Desktop%") OR LIKE(ObjectName, "%confidential%") OR LIKE(ObjectName, "%secret%")) AND AccessMask="0x1"] [search source=windows-network_connection-* | where Initiated="true" AND BytesSent>=10485760] | stats dc(EventID) as unique_rules by span(@timestamp, 10m), User, ComputerName | where unique_rules >= 2']
+    ) == [r'| multisearch [search source=windows-security-* | where EventID=4663 AND (LIKE(ObjectName, "%\\\\Users_%") OR LIKE(ObjectName, "%\\\\Documents_%") OR LIKE(ObjectName, "%\\\\Desktop_%") OR LIKE(ObjectName, "%confidential%") OR LIKE(ObjectName, "%secret%")) AND AccessMask="0x1"] [search source=windows-network_connection-* | where Initiated="true" AND BytesSent>=10485760] | stats dc(EventID) as unique_rules by span(@timestamp, 10m), User, ComputerName | where unique_rules >= 2']
 
 def test_correlation_lateral_movement_detection(os_ppl_backend: OpenSearchPPLBackend):
     assert os_ppl_backend.convert(
@@ -1125,7 +1125,7 @@ falsepositives:
   - Remote management tools
 
 """)
-    ) == ['| multisearch [search source=windows-system-* | where EventID=7045 AND (LIKE(ServiceFileName, "%%%") OR LIKE(ServiceFileName, "%ADMIN$%"))] [search source=windows-process_creation-* | where LIKE(ParentImage, "%services.exe") AND (LIKE(Image, "%cmd.exe%") OR LIKE(Image, "%powershell.exe%") OR LIKE(Image, "%wmic.exe%"))] | stats dc(EventID) as unique_rules by span(@timestamp, 2m), ComputerName | where unique_rules >= 2']
+    ) == [r'| multisearch [search source=windows-system-* | where EventID=7045 AND (LIKE(ServiceFileName, "%\\\\\\\\%\\\\%") OR LIKE(ServiceFileName, "%ADMIN$%"))] [search source=windows-process_creation-* | where LIKE(ParentImage, "%\\\\services.exe") AND (LIKE(Image, "%\\\\cmd.exe%") OR LIKE(Image, "%\\\\powershell.exe%") OR LIKE(Image, "%\\\\wmic.exe%"))] | stats dc(EventID) as unique_rules by span(@timestamp, 2m), ComputerName | where unique_rules >= 2']
 
 def test_correlation_password_spraying(os_ppl_backend: OpenSearchPPLBackend):
     assert os_ppl_backend.convert(
@@ -1329,7 +1329,7 @@ falsepositives:
   - Development and testing activities
 
 """)
-    ) == ['| multisearch [search source=windows-process_creation-* | where LIKE(Image, "%powershell.exe") OR LIKE(Image, "%cmd.exe") OR LIKE(Image, "%wscript.exe") OR LIKE(Image, "%cscript.exe") OR LIKE(Image, "%regsvr32.exe")] [search source=windows-network_connection-* | where Initiated="true" AND (DestinationPort in (4444, 5555, 8080, 9999))] | stats dc(EventID) as unique_rules by span(@timestamp, 60s), process, ComputerName | where unique_rules >= 2']
+    ) == [r'| multisearch [search source=windows-process_creation-* | where LIKE(Image, "%\\\\powershell.exe") OR LIKE(Image, "%\\\\cmd.exe") OR LIKE(Image, "%\\\\wscript.exe") OR LIKE(Image, "%\\\\cscript.exe") OR LIKE(Image, "%\\\\regsvr32.exe")] [search source=windows-network_connection-* | where Initiated="true" AND (DestinationPort in (4444, 5555, 8080, 9999))] | stats dc(EventID) as unique_rules by span(@timestamp, 60s), process, ComputerName | where unique_rules >= 2']
 
 # ============================================================================
 # CUSTOM ATTRIBUTE TESTS
@@ -1526,7 +1526,7 @@ custom:
   opensearch_ppl_max_time: "+1d@d"
 
 """)
-    ) == ['| search earliest=\'-1month@month\' latest=\'+1d@d\' source=windows-process_creation-* | where LIKE(Image, "%powershell.exe") | stats dc(CommandLine) as value_count by User | where value_count >= 3']
+    ) == ['| search earliest=\'-1month@month\' latest=\'+1d@d\' source=windows-process_creation-* | where LIKE(Image, "%\\\\\\\\powershell.exe") | stats dc(CommandLine) as value_count by User | where value_count >= 3']
 
 
 def test_custom_attr_custom_index(os_ppl_backend: OpenSearchPPLBackend):
@@ -1701,7 +1701,7 @@ detection:
 level: medium
 
 """)
-    ) == ['search earliest=-24h latest=now source=security-logs-* | where LIKE(Image, "%powershell.exe") AND LIKE(CommandLine, "%Invoke-%")']
+    ) == [r'search earliest=-24h latest=now source=security-logs-* | where LIKE(Image, "%\\\\powershell.exe") AND LIKE(CommandLine, "%Invoke-%")']
 
 def test_option_correlation_event_count():
     backend = OpenSearchPPLBackend(min_time='-24h', max_time='now')
@@ -1833,7 +1833,7 @@ correlation:
 level: high
 
 """)
-    ) == ['| search earliest=-7d latest=now source=windows-process_creation-* | where LIKE(Image, "%powershell.exe") | stats dc(CommandLine) as value_count by User | where value_count >= 3']
+    ) == [r'| search earliest=-7d latest=now source=windows-process_creation-* | where LIKE(Image, "%\\\\powershell.exe") | stats dc(CommandLine) as value_count by User | where value_count >= 3']
 
 def test_option_correlation_with_custom_index():
     backend = OpenSearchPPLBackend(custom_logsource='threat-intel-*', min_time='-48h', max_time='now')
@@ -1895,7 +1895,7 @@ detection:
 level: medium
 
 """)
-    ) == ['source=my-custom-logs-* | where LIKE(Image, "%powershell.exe") AND LIKE(CommandLine, "%Invoke-%")']
+    ) == [r'source=my-custom-logs-* | where LIKE(Image, "%\\\\powershell.exe") AND LIKE(CommandLine, "%Invoke-%")']
 
 def test_option_default_logsource():
     backend = OpenSearchPPLBackend()
@@ -1918,7 +1918,7 @@ detection:
 level: medium
 
 """)
-    ) == ['source=windows-process_creation-* | where LIKE(Image, "%powershell.exe") AND LIKE(CommandLine, "%Invoke-%")']
+    ) == [r'source=windows-process_creation-* | where LIKE(Image, "%\\\\powershell.exe") AND LIKE(CommandLine, "%Invoke-%")']
 
 def test_option_time_filters_absolute():
     backend = OpenSearchPPLBackend(min_time='2024-01-01T00:00:00', max_time='2024-01-31T23:59:59')
@@ -1941,7 +1941,7 @@ detection:
 level: medium
 
 """)
-    ) == ['search earliest=\'2024-01-01 00:00:00\' latest=\'2024-01-31 23:59:59\' source=windows-process_creation-* | where LIKE(Image, "%powershell.exe") AND LIKE(CommandLine, "%Invoke-%")']
+    ) == ['search earliest=\'2024-01-01 00:00:00\' latest=\'2024-01-31 23:59:59\' source=windows-process_creation-* | where LIKE(Image, "%\\\\\\\\powershell.exe") AND LIKE(CommandLine, "%Invoke-%")']
 
 def test_option_time_filters_max_only():
     backend = OpenSearchPPLBackend(max_time='now')
@@ -1964,7 +1964,7 @@ detection:
 level: medium
 
 """)
-    ) == ['search latest=now source=windows-process_creation-* | where LIKE(Image, "%powershell.exe") AND LIKE(CommandLine, "%Invoke-%")']
+    ) == [r'search latest=now source=windows-process_creation-* | where LIKE(Image, "%\\\\powershell.exe") AND LIKE(CommandLine, "%Invoke-%")']
 
 def test_option_time_filters_min_only():
     backend = OpenSearchPPLBackend(min_time='-7d')
@@ -1987,7 +1987,7 @@ detection:
 level: medium
 
 """)
-    ) == ['search earliest=-7d source=windows-process_creation-* | where LIKE(Image, "%powershell.exe") AND LIKE(CommandLine, "%Invoke-%")']
+    ) == [r'search earliest=-7d source=windows-process_creation-* | where LIKE(Image, "%\\\\powershell.exe") AND LIKE(CommandLine, "%Invoke-%")']
 
 def test_option_time_filters_relative():
     backend = OpenSearchPPLBackend(min_time='-30d', max_time='now')
@@ -2010,4 +2010,4 @@ detection:
 level: medium
 
 """)
-    ) == ['search earliest=-30d latest=now source=windows-process_creation-* | where LIKE(Image, "%powershell.exe") AND LIKE(CommandLine, "%Invoke-%")']
+    ) == [r'search earliest=-30d latest=now source=windows-process_creation-* | where LIKE(Image, "%\\\\powershell.exe") AND LIKE(CommandLine, "%Invoke-%")']
