@@ -968,7 +968,7 @@ falsepositives:
   - Automated provisioning systems
 
 """)
-    ) == ['| multisearch [search source=windows-security-* | where EventID=4720 | eval sigma_rule = \'user_account_created\'] [search source=windows-security-* | where EventID=4732 AND (TargetUserName in ("Administrators", "Domain Admins", "Enterprise Admins")) | eval sigma_rule = \'user_added_to_group\'] | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 300) * 300) | stats dc(sigma_rule) as unique_rules by sigma_window, user | where unique_rules >= 2']
+    ) == ['| multisearch [search source=windows-security-* | where EventID=4720 | eval user = TargetUserName | eval sigma_rule = \'user_account_created\'] [search source=windows-security-* | where EventID=4732 AND (TargetUserName in ("Administrators", "Domain Admins", "Enterprise Admins")) | eval user = MemberName | eval sigma_rule = \'user_added_to_group\'] | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 300) * 300) | stats dc(sigma_rule) as unique_rules by sigma_window, user | where unique_rules >= 2']
 
 def test_correlation_brute_force_detection(os_ppl_backend: OpenSearchPPLBackend):
     assert os_ppl_backend.convert(
@@ -1329,7 +1329,7 @@ falsepositives:
   - Development and testing activities
 
 """)
-    ) == ['| multisearch [search source=windows-process_creation-* | where LIKE(Image, "%powershell.exe") OR LIKE(Image, "%cmd.exe") OR LIKE(Image, "%wscript.exe") OR LIKE(Image, "%cscript.exe") OR LIKE(Image, "%regsvr32.exe") | eval sigma_rule = \'suspicious_process\'] [search source=windows-network_connection-* | where Initiated="true" AND (DestinationPort in (4444, 5555, 8080, 9999)) | eval sigma_rule = \'suspicious_network_connection\'] | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 60) * 60) | stats dc(sigma_rule) as unique_rules by sigma_window, process, ComputerName | where unique_rules >= 2']
+    ) == ['| multisearch [search source=windows-process_creation-* | where LIKE(Image, "%powershell.exe") OR LIKE(Image, "%cmd.exe") OR LIKE(Image, "%wscript.exe") OR LIKE(Image, "%cscript.exe") OR LIKE(Image, "%regsvr32.exe") | eval process = ProcessId | eval sigma_rule = \'suspicious_process\'] [search source=windows-network_connection-* | where Initiated="true" AND (DestinationPort in (4444, 5555, 8080, 9999)) | eval process = ProcessId | eval sigma_rule = \'suspicious_network_connection\'] | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 60) * 60) | stats dc(sigma_rule) as unique_rules by sigma_window, process, ComputerName | where unique_rules >= 2']
 
 # ============================================================================
 # CUSTOM ATTRIBUTE TESTS
