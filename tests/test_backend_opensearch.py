@@ -1,6 +1,7 @@
 import pytest
 from sigma.backends.opensearch import OpensearchLuceneBackend
 from sigma.collection import SigmaCollection
+from sigma.exceptions import SigmaFeatureNotSupportedByBackendError
 
 
 @pytest.fixture
@@ -216,6 +217,17 @@ def test_os_monitor_and_expression(os_lucene_backend: OpensearchLuceneBackend):
                                             "analyze_wildcard": True
                                         }
                                     }
+                                ],
+                                "filter": [
+                                    {
+                                        "range": {
+                                            "@timestamp": {
+                                                "gte": "{{period_end}}||-5m",
+                                                "lte": "{{period_end}}",
+                                                "format": "epoch_millis"
+                                            }
+                                        }
+                                    }
                                 ]
                             }
                         }
@@ -289,3 +301,54 @@ def test_os_ndjson_alias(os_lucene_backend: OpensearchLuceneBackend):
     """)
     assert os_lucene_backend.convert(
         rule, "dashboards_ndjson") == os_lucene_backend.convert(rule, "dashboards_ndjson")
+
+
+MONITOR_RULE = """
+    title: Test
+    status: test
+    logsource:
+        category: test_category
+        product: test_product
+    detection:
+        sel:
+            fieldA: valueA
+        condition: sel
+"""
+
+
+@pytest.mark.parametrize(
+    "interval,unit,expected",
+    [
+        (5, "MINUTES", "{{period_end}}||-5m"),
+        (2, "HOURS", "{{period_end}}||-2h"),
+        (1, "DAYS", "{{period_end}}||-1d"),
+    ],
+)
+def test_os_monitor_time_range(interval, unit, expected):
+    backend = OpensearchLuceneBackend(monitor_interval=interval, monitor_interval_unit=unit)
+    monitor = backend.convert(SigmaCollection.from_yaml(MONITOR_RULE), "monitor_rule")[0]
+    assert monitor["inputs"][0]["search"]["query"]["query"]["bool"]["filter"] == [
+        {
+            "range": {
+                "@timestamp": {
+                    "gte": expected,
+                    "lte": "{{period_end}}",
+                    "format": "epoch_millis",
+                }
+            }
+        }
+    ]
+
+
+def test_os_monitor_time_field():
+    backend = OpensearchLuceneBackend(monitor_time_field="event.created")
+    monitor = backend.convert(SigmaCollection.from_yaml(MONITOR_RULE), "monitor_rule")[0]
+    assert list(monitor["inputs"][0]["search"]["query"]["query"]["bool"]["filter"][0]["range"]) == [
+        "event.created"
+    ]
+
+
+def test_os_monitor_unsupported_interval_unit():
+    backend = OpensearchLuceneBackend(monitor_interval_unit="WEEKS")
+    with pytest.raises(SigmaFeatureNotSupportedByBackendError, match="WEEKS"):
+        backend.convert(SigmaCollection.from_yaml(MONITOR_RULE), "monitor_rule")
