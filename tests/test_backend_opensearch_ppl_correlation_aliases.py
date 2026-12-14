@@ -65,10 +65,10 @@ def test_temporal_with_aliases(os_ppl_backend):
     ) == (
         "| multisearch "
         "[search source=windows-security-* | where EventID=4625 "
-        "| eval ip = IpAddress | eval host = Computer | eval sigma_rule = 'failed_logon'] "
+        "| eval `ip` = IpAddress | eval host = Computer | eval sigma_rule = 'failed_logon'] "
         "[search source=windows-network_connection-* | where DestinationPort=445 "
-        "| eval ip = SourceIp | eval host = Computer | eval sigma_rule = 'network_connection'] "
-        f"| {WINDOW} | stats dc(sigma_rule) as unique_rules by sigma_window, ip, host "
+        "| eval `ip` = SourceIp | eval host = Computer | eval sigma_rule = 'network_connection'] "
+        f"| {WINDOW} | stats dc(sigma_rule) as unique_rules by sigma_window, `ip`, host "
         "| where unique_rules >= 2"
     )
 
@@ -88,10 +88,10 @@ def test_event_count_with_aliases(os_ppl_backend):
         "    gte: 10\n",
     ) == (
         "| multisearch "
-        "[search source=windows-security-* | where EventID=4625 | eval ip = IpAddress] "
+        "[search source=windows-security-* | where EventID=4625 | eval `ip` = IpAddress] "
         "[search source=windows-network_connection-* | where DestinationPort=445 "
-        "| eval ip = SourceIp] "
-        f"| {WINDOW} | stats count() as event_count by sigma_window, ip "
+        "| eval `ip` = SourceIp] "
+        f"| {WINDOW} | stats count() as event_count by sigma_window, `ip` "
         "| where event_count >= 10"
     )
 
@@ -127,5 +127,5 @@ def test_alias_with_time_filter(os_ppl_backend):
         )
     )[-1]
     assert query.startswith(
-        "| search earliest=-1d source=windows-security-* | where EventID=4625 | eval ip = IpAddress |"
+        "| search earliest=-1d source=windows-security-* | where EventID=4625 | eval `ip` = IpAddress |"
     )
