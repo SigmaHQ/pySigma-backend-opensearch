@@ -81,4 +81,4 @@ correlation:
 """
         )
     )[-1]
-    assert "stats dc(`start`) as value_count by `by` |" in query
+    assert "stats dc(`start`) as value_count by sigma_window, `by` |" in query
