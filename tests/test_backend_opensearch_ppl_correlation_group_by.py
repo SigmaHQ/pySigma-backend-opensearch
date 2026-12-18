@@ -62,21 +62,21 @@ def convert(backend: OpenSearchPPLBackend, correlation: str, group_by: str = "")
     [
         (
             "  type: event_count\n  rules: [base_rule_1]\n  condition:\n    gte: 10\n",
-            SEARCH_1 + " | stats count() as event_count | where event_count >= 10",
+            SEARCH_1 + " | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 300) * 300) | stats count() as event_count by sigma_window | where event_count >= 10",
         ),
         (
             "  type: value_count\n  rules: [base_rule_1]\n  condition:\n    field: User\n    gte: 3\n",
-            SEARCH_1 + " | stats dc(User) as value_count | where value_count >= 3",
+            SEARCH_1 + " | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 300) * 300) | stats dc(User) as value_count by sigma_window | where value_count >= 3",
         ),
         (
             "  type: temporal\n  rules: [base_rule_1, base_rule_2]\n",
             SEARCH_2
-            + " | stats dc(EventID) as unique_rules by span(@timestamp, 5m) | where unique_rules >= 2",
+            + " | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 300) * 300) | stats dc(EventID) as unique_rules by sigma_window | where unique_rules >= 2",
         ),
         (
             "  type: temporal_ordered\n  rules: [base_rule_1, base_rule_2]\n",
             SEARCH_2
-            + " | stats dc(EventID) as unique_rules by span(@timestamp, 5m) | where unique_rules >= 2",
+            + " | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 300) * 300) | stats dc(EventID) as unique_rules by sigma_window | where unique_rules >= 2",
         ),
     ],
 )
@@ -89,12 +89,12 @@ def test_correlation_without_group_by(os_ppl_backend, correlation, expected):
     [
         (
             "  type: event_count\n  rules: [base_rule_1]\n  condition:\n    gte: 10\n",
-            SEARCH_1 + " | stats count() as event_count by User, Computer | where event_count >= 10",
+            SEARCH_1 + " | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 300) * 300) | stats count() as event_count by sigma_window, User, Computer | where event_count >= 10",
         ),
         (
             "  type: temporal\n  rules: [base_rule_1, base_rule_2]\n",
             SEARCH_2
-            + " | stats dc(EventID) as unique_rules by span(@timestamp, 5m), User, Computer"
+            + " | eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 300) * 300) | stats dc(EventID) as unique_rules by sigma_window, User, Computer"
             + " | where unique_rules >= 2",
         ),
     ],

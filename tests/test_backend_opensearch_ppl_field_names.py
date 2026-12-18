@@ -152,7 +152,7 @@ def test_correlation_groupby_plain_fields_are_unchanged(os_ppl_backend: OpenSear
         )
     ) == [
         '| search source=windows-process_creation-* | where Image="test.exe" '
-        "| stats count() as event_count by User, Computer | where event_count >= 10"
+        "| eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 300) * 300) | stats count() as event_count by sigma_window, User, Computer | where event_count >= 10"
     ]
 
 
@@ -167,7 +167,7 @@ def test_correlation_groupby_field_is_quoted(os_ppl_backend: OpenSearchPPLBacken
         )
     ) == [
         '| search source=windows-process_creation-* | where Image="test.exe" '
-        "| stats count() as event_count by `User | head 0 | eval x=1` "
+        "| eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 300) * 300) | stats count() as event_count by sigma_window, `User | head 0 | eval x=1` "
         "| where event_count >= 10"
     ]
 
@@ -199,7 +199,7 @@ def test_value_count_plain_field_is_unchanged(os_ppl_backend: OpenSearchPPLBacke
         )
     ) == [
         '| search source=windows-process_creation-* | where Image="test.exe" '
-        "| stats dc(TargetUserName) as value_count by User | where value_count >= 3"
+        "| eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 300) * 300) | stats dc(TargetUserName) as value_count by sigma_window, User | where value_count >= 3"
     ]
 
 
@@ -215,8 +215,9 @@ def test_value_count_field_is_quoted(os_ppl_backend: OpenSearchPPLBackend):
         )
     ) == [
         '| search source=windows-process_creation-* | where Image="test.exe" '
+        "| eval sigma_window = from_unixtime(floor(unix_timestamp(`@timestamp`) / 300) * 300) "
         "| stats dc(`x) as value_count by User | head 0 | stats dc(y`) as value_count "
-        "by User | where value_count >= 1"
+        "by sigma_window, User | where value_count >= 1"
     ]
 
 
