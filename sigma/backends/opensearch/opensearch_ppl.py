@@ -431,6 +431,22 @@ class OpenSearchPPLBackend(TextQueryBackend):
         value = value.replace("\\", "\\\\").replace("'", "''")
         return self.unbound_value_str_expression.format(value=value)
 
+    def convert_condition_val_num(
+        self, cond: ConditionValueExpression, state: ConversionState
+    ) -> str:
+        """
+        Convert a numeric keyword into a query_string search.
+
+        A leading minus is the query_string NOT operator. Negative numbers escape
+        it the same way string keywords do, then the result is escaped for a
+        single-quoted PPL string literal.
+        """
+        value = str(cond.value)
+        if value.startswith("-") and "-" in self.query_string_escaped_chars:
+            value = "\\" + value
+        value = value.replace("\\", "\\\\").replace("'", "''")
+        return self.unbound_value_num_expression.format(value=value)
+
     ### Regular expression conversion ###
 
     def convert_value_re(self, r: SigmaRegularExpression, state: ConversionState) -> str:

@@ -49,6 +49,7 @@ PREFIX = "source=windows-process_creation-* | where "
             "\\\\^\\\\\"\\\\~?\\\\:\\\\/\\\\!\\\\&\\\\|*')",
         ),
         ("        - 4624\n", "query_string(['*'], '4624')"),
+        ("        - -13\n", "query_string(['*'], '\\\\-13')"),
     ],
 )
 def test_keyword(os_ppl_backend, keyword, expected):
@@ -74,3 +75,42 @@ def test_keyword_with_selection(os_ppl_backend):
 def test_keyword_regex_not_supported(os_ppl_backend):
     with pytest.raises(NotImplementedError):
         convert(os_ppl_backend, "        '|re': 'ev.l'\n")
+
+
+def test_negative_number_field_and_list_stay_unescaped(os_ppl_backend):
+    # Field equality and IN lists are PPL numeric literals, not query_string.
+    # Escaping the minus there would turn exit=-13 into a syntax error.
+    field = os_ppl_backend.convert(
+        SigmaCollection.from_yaml(
+            """
+            title: Field exit -13
+            status: test
+            logsource:
+                product: linux
+                service: auditd
+            detection:
+                sel:
+                    exit: -13
+                condition: sel
+            """
+        )
+    )
+    listed = os_ppl_backend.convert(
+        SigmaCollection.from_yaml(
+            """
+            title: List exit -13
+            status: test
+            logsource:
+                product: linux
+                service: auditd
+            detection:
+                sel:
+                    exit:
+                        - -13
+                        - 13
+                condition: sel
+            """
+        )
+    )
+    assert field == ["source=linux-auditd-* | where exit=-13"]
+    assert listed == ["source=linux-auditd-* | where exit in (-13, 13)"]
