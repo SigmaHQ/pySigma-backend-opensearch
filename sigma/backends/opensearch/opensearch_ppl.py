@@ -24,7 +24,7 @@ from sigma.correlations import (
 from sigma.exceptions import SigmaConversionError, SigmaFeatureNotSupportedByBackendError
 from sigma.processing.pipeline import ProcessingPipeline
 from sigma.rule import SigmaRule
-from sigma.types import SigmaCompareExpression, SigmaRegularExpression, SpecialChars
+from sigma.types import SigmaCompareExpression, SigmaRegularExpression
 from sigma.conditions import (
     ConditionItem,
     ConditionAND,
@@ -112,7 +112,7 @@ class OpenSearchPPLBackend(TextQueryBackend):
     # Keywords of the PPL lexer (OpenSearchPPLLexer.g4 of OpenSearch 3.4), compared in lower case.
     # Some of them (e.g. "and", "by", "end", "int", "start", "true") are not accepted as field
     # names or are read as literals, so field names that are keywords are always quoted.
-    ppl_keywords: ClassVar[frozenset] = frozenset({
+    field_quote_keywords: ClassVar[frozenset[str]] = frozenset({
         "a", "abs", "acos", "ad", "add", "adddate", "addtime", "aggregation", "aligntime",
         "allnum", "allow_leading_wildcard", "analyze_wildcard", "analyzer", "and", "anomaly_rate",
         "anomaly_score_threshold", "anti", "append", "appendcol", "appendpipe", "array",
@@ -198,8 +198,8 @@ class OpenSearchPPLBackend(TextQueryBackend):
     # Case-sensitive string matching with 'cased' modifier
     # PPL LIKE function with third parameter set to true enables case-sensitive matching
     # Format: LIKE(field, "pattern", true)
-    # Used for case-sensitive startswith, endswith and contains, see
-    # convert_condition_field_eq_val_str_case_sensitive.
+    # Used for all case-sensitive values with wildcards (startswith, endswith, contains and
+    # wildcards in the middle of the value).
     case_sensitive_match_expression: ClassVar[str] = '{field}={value}'
     case_sensitive_wildcard_match_expression: ClassVar[str] = 'LIKE({field}, {value}, true)'
     case_sensitive_startswith_expression: ClassVar[Optional[str]] = None
@@ -367,8 +367,6 @@ class OpenSearchPPLBackend(TextQueryBackend):
                 f"The OpenSearch PPL backend does not support the field name '{field_name}' "
                 "because it contains a backtick or a backslash."
             )
-        if field_name.lower() in self.ppl_keywords:
-            return self.field_quote + field_name + self.field_quote
         return super().escape_and_quote_field(field_name)
 
     def convert_condition_field_eq_val_cidr(
@@ -384,33 +382,6 @@ class OpenSearchPPLBackend(TextQueryBackend):
             field=self.escape_and_quote_field(cond.field),
             value=str(cidr.network),
         )
-
-    ### String value conversion ###
-
-    def convert_condition_field_eq_val_str_case_sensitive(
-        self, cond: ConditionFieldEqualsValueExpression, state: ConversionState
-    ) -> str:
-        """
-        Convert case-sensitive string matches.
-
-        Case-sensitive startswith, endswith and contains matches use LIKE with the wildcards
-        as part of the quoted pattern. Other case-sensitive values use case_sensitive_match_expression.
-        """
-        value = cond.value
-        if (
-            (value.endswith(SpecialChars.WILDCARD_MULTI) and not value[:-1].contains_special())
-            or (value.startswith(SpecialChars.WILDCARD_MULTI) and not value[1:].contains_special())
-            or (
-                value.startswith(SpecialChars.WILDCARD_MULTI)
-                and value.endswith(SpecialChars.WILDCARD_MULTI)
-                and not value[1:-1].contains_special()
-            )
-        ):
-            return self.case_sensitive_wildcard_match_expression.format(
-                field=self.escape_and_quote_field(cond.field),
-                value=self.convert_value_str(value, state),
-            )
-        return super().convert_condition_field_eq_val_str_case_sensitive(cond, state)
 
     ### Keyword conversion ###
 

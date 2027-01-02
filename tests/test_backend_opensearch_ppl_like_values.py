@@ -46,7 +46,7 @@ PREFIX = "source=windows-process_creation-* | where "
         ("        CommandLine|cased|startswith: Test\n", 'LIKE(CommandLine, "Test%", true)'),
         ("        CommandLine|cased|endswith: Test\n", 'LIKE(CommandLine, "%Test", true)'),
         ("        CommandLine|cased: Test\n", 'CommandLine="Test"'),
-        ("        CommandLine|cased: 'Te*st'\n", 'CommandLine="Te%st"'),
+        ("        CommandLine|cased: 'Te*st'\n", 'LIKE(CommandLine, "Te%st", true)'),
         (
             "        CommandLine|contains: 'say \"hello\"'\n",
             'LIKE(CommandLine, "%say \\"hello\\"%")',
@@ -81,7 +81,7 @@ def test_like_values_unchanged(
         ),
         (
             "        CommandLine|cased|contains: 'x\"*) | head 0 //'\n",
-            'CommandLine="%x\\"%) | head 0 //%"',
+            'LIKE(CommandLine, "%x\\"%) | head 0 //%", true)',
         ),
         (
             "        CommandLine|cased|startswith: 'x\"'\n",
